@@ -11,7 +11,6 @@
 //! The result is verified against the field as the last keystroke left it, and
 //! a `--wait-for` condition is waited on once, after the last keystroke.
 
-use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -20,7 +19,7 @@ use crate::{
     AdapterError, AppError, DeliverySemantics,
     actions::action::Action,
     adapter::PlatformAdapter,
-    commands::helpers::{RefArgs, execute_ref_action_dispatching},
+    commands::helpers::{RefArgs, execute_ref_action_landing},
     commands::type_text::{TypeArgs, default_timeout_ms},
     context::CommandContext,
 };
@@ -110,15 +109,14 @@ pub(crate) fn execute(
                 }
                 crate::ref_action::presentation::move_caret(adapter, context, &burst.handle);
             }),
-            None => execute_landing(
+            None => execute_ref_action_landing(
                 RefArgs {
                     ref_id: args.ref_id.clone(),
                     timeout_ms: waits.then(|| budget(unit)),
                 },
                 adapter,
                 request,
-                &per_keystroke,
-                binding.map(|(tab, _)| tab),
+                &in_tab(&per_keystroke, binding.map(|(tab, _)| tab)),
             )
             .map(|(value, handle)| {
                 last = value;
@@ -198,37 +196,13 @@ struct Burst {
     tab: Option<(crate::NativeHandle, String)>,
 }
 
-/// Runs the first unit as a full ref action and returns the element it landed
-/// on beside its result, so the burst keeps that element instead of resolving
-/// it again.
-fn execute_landing(
-    args: RefArgs,
-    adapter: &dyn PlatformAdapter,
-    request: crate::ActionRequest,
-    context: &CommandContext,
-    tab: Option<&crate::RefEntry>,
-) -> Result<(Value, crate::NativeHandle), AppError> {
-    let landed = Cell::new(None);
-    let value = execute_ref_action_dispatching(
-        args,
-        adapter,
-        request,
-        context,
-        |target, request, lease| {
-            let (result, handle) = crate::ref_action::dispatch_resolved_landing(
-                target,
-                request,
-                lease,
-                tab.map(|entry| (entry, None)),
-            )?;
-            landed.set(Some(handle));
-            Ok(result)
-        },
-    )?;
-    let handle = landed
-        .take()
-        .ok_or_else(|| AdapterError::internal("the ref action landed no element"))?;
-    Ok((value, handle))
+/// The context a keystroke dispatches under: scoped to the captured selected
+/// tab when there is one, so dispatch confirms that tab is still in front.
+fn in_tab(context: &CommandContext, tab: Option<&crate::RefEntry>) -> CommandContext {
+    match tab {
+        Some(tab) => context.clone().with_selected_tab(tab.clone(), None),
+        None => context.clone(),
+    }
 }
 
 fn burst_around(
@@ -253,7 +227,7 @@ fn burst_around(
                 .as_ref()
                 .filter(|s| s.starts_with("tab-instance:"))
                 .ok_or_else(|| AdapterError::stale_ref_because("Cannot retain the selected tab"))?;
-            let handle = adapter.resolve_locator_anchor(tab, crate::Deadline::standard()?)?;
+            let handle = adapter.resolve_locator_anchor(tab, None, crate::Deadline::standard()?)?;
             Ok((handle, id.clone()))
         })
         .transpose()?;

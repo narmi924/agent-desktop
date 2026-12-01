@@ -96,6 +96,17 @@ pub trait InputOps: Send + Sync {
         Err(AdapterError::not_supported("frame comparison"))
     }
 
+    /// Cuts `region` (`[x, y, width, height]` in the image's pixels) out of a
+    /// screenshot, for a reading or a picture of one part of a window.
+    fn crop_screenshot(
+        &self,
+        _image: crate::ImageBuffer,
+        _region: [u32; 4],
+        _deadline: crate::Deadline,
+    ) -> Result<crate::ImageBuffer, AdapterError> {
+        Err(AdapterError::not_supported("crop_screenshot"))
+    }
+
     /// Clicks a point of a captured window by posting window messages to the
     /// window under that point. The cursor stays where it is and no window is
     /// brought forward, so only an app that acts on posted mouse messages
@@ -174,13 +185,6 @@ pub trait InputOps: Send + Sync {
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
         self.drag(params, lease)
-    }
-
-    /// `Some` when this process was started as the helper that shows the
-    /// agent pointer while real input is taken; the caller then exits with
-    /// its result instead of parsing a command.
-    fn run_agent_pointer_child(&self) -> Option<Result<(), AdapterError>> {
-        None
     }
 
     /// Puts the person's own pointer back and stops the helper that shows

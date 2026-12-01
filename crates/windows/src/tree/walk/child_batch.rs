@@ -20,6 +20,35 @@ impl ChildBatch {
         }
     }
 
+    /// The batch a walk uses beside its per-node cache, when it caches at all.
+    pub(crate) fn when(
+        batches: bool,
+        client: &uiautomation::UIAutomation,
+        set: &[crate::tree::properties::property_ids::TreeProperty],
+    ) -> Result<Option<Self>, agent_desktop_core::AdapterError> {
+        if !batches {
+            return Ok(None);
+        }
+        let request = crate::tree::walk::cache::build_children_cache_request(client, set)?;
+        Ok(Some(Self::new(request)))
+    }
+
+    /// The first child from `batch`, or `None` to walk live.
+    pub(crate) fn first(
+        batch: &Option<Self>,
+        node: &UIAElement,
+    ) -> Option<Result<UIAElement, UiaFailure>> {
+        batch.as_ref()?.first_child(node)
+    }
+
+    /// The next sibling from `batch`, or `None` to walk live.
+    pub(crate) fn next(
+        batch: &Option<Self>,
+        node: &UIAElement,
+    ) -> Option<Result<UIAElement, UiaFailure>> {
+        batch.as_ref()?.next_sibling(node)
+    }
+
     /// `None` means the batch could not be read and the caller should walk live.
     pub(crate) fn first_child(&self, node: &UIAElement) -> Option<Result<UIAElement, UiaFailure>> {
         let updated = node.0.build_updated_cache(&self.request).ok()?;

@@ -142,7 +142,7 @@ fn outside_client_area() -> AdapterError {
         ErrorCode::ActionNotSupported,
         "This point is on a window border, title bar or scroll bar; a posted click reaches only the inside of a window",
     )
-    .with_suggestion("Click there with --headed mouse-click --frame, which moves the real cursor")
+    .with_suggestion("A click there needs the real cursor; use --headed mouse-click --frame only if the user explicitly asked for that")
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
@@ -278,7 +278,7 @@ fn scale_unknown() -> AdapterError {
         ErrorCode::ActionNotSupported,
         "The window's DPI awareness could not be taken on, so the point it would receive is unknown",
     )
-    .with_suggestion("Click there with --headed mouse-click --frame, which moves the real cursor")
+    .with_suggestion("A click there needs the real cursor; use --headed mouse-click --frame only if the user explicitly asked for that")
     .with_disposition(DeliverySemantics::not_delivered())
 }
 

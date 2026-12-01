@@ -1,8 +1,8 @@
 use crate::adapter::hit_test::HitTestResult;
 use crate::commands::{helpers, operation_response::operation_response, point_resolve};
+use crate::ref_action::page::selected_tab;
 use crate::ref_action::{
     ref_action_context::RefActionContext, ref_action_wait_context::RefActionWaitContext,
-    selected_tab,
 };
 use crate::{AdapterError, AppError, CommandContext, MouseEvent, MouseEventKind, PlatformAdapter};
 use serde_json::{Value, json};
@@ -127,12 +127,13 @@ pub fn execute(
         )
     };
     let page_bounds = |point: &crate::Point| -> Result<_, AdapterError> {
-        let tree = selected_tab::observe(&tab, &make_target(&doc, page.document), &lease)?;
+        let tree = selected_tab::observe(&tab, &make_target(&doc, page.document))?;
         if !tree.is_exhaustive() {
             return Err(AdapterError::stale_ref_because("The page is incomplete"));
         }
         let root = tree.into_accessibility_tree()?;
-        let live = crate::refs::page_capture::confirm_page_capture(&root, &doc, receiver.as_ref())?;
+        let live =
+            crate::ref_action::page::capture::confirm_page_capture(&root, &doc, receiver.as_ref())?;
         live.presentation
             .bounds
             .filter(|r| {

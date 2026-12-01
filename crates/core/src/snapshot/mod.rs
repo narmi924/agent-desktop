@@ -68,7 +68,10 @@ pub(crate) fn build_for_owners(
     let identity_unproven = capture.identity_unproven.clone();
     let (mut raw_tree, complete, nodes_observed, observed) = capture.into_parts()?;
     if complete && opts.max_depth == crate::refs::resolve_saved_ref::WHOLE_WINDOW_DEPTH {
-        crate::refs::page_capture::stamp_documents(&mut raw_tree);
+        crate::ref_action::page::capture::stamp_documents(&mut raw_tree);
+    }
+    if opts.skeleton {
+        grid_collapse::collapse_grids(&mut raw_tree);
     }
     let capture_proof = crate::refs::ref_capture_proof::CaptureProof::new(&observed);
 
@@ -208,6 +211,8 @@ pub(crate) fn emit_snapshot_saved(
     })
 }
 
+pub(crate) mod drill_retry;
+pub(crate) mod grid_collapse;
 pub mod hints;
 pub(crate) mod ref_owner_observation;
 pub(crate) mod snapshot_owner;

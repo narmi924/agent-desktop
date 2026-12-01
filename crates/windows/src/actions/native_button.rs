@@ -34,7 +34,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SMTO_ABORTIFHUNG, SMTO_NORMAL, SendMessageTimeoutW,
 };
 
-use crate::actions::chain::{DeliveryOutcome, build_step};
 use crate::input::elevation::ensure_target_integrity_allows_input;
 use crate::input::mouse::mouse_post::{class_name, window_process};
 use crate::system::window::waiting_dialog::{self, WaitingDialog};
@@ -168,7 +167,8 @@ fn send_watching(button: HWND, top: HWND, wait_ms: u64) -> Option<HandlerState> 
 }
 
 fn clicked(state: HandlerState, wait_ms: u64) -> ActionResult {
-    let step = build_step(NATIVE_CLICK_LABEL, DeliveryOutcome::DeliveredUnverified);
+    let step =
+        agent_desktop_core::DeliveryOutcome::from_delivery(true, false).step(NATIVE_CLICK_LABEL);
     let result = ActionResult::from_execution(&Action::Click, vec![step]);
     result.with_details(handler_details(&state, wait_ms))
 }

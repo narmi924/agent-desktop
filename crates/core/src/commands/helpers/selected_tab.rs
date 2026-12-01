@@ -1,4 +1,4 @@
-use super::{RefArgs, execute_ref_action_dispatching, load_ref_entry};
+use super::{RefArgs, execute_ref_action_with_context, load_ref_entry};
 use crate::{ActionRequest, AppError, PlatformAdapter, context::CommandContext};
 use serde_json::Value;
 
@@ -34,8 +34,6 @@ pub(crate) fn dispatch_in_tab(
     context: &CommandContext,
     tab: &crate::RefEntry,
 ) -> Result<Value, AppError> {
-    execute_ref_action_dispatching(args, adapter, request, context, |target, request, lease| {
-        crate::ref_action::dispatch_resolved_landing(target, request, lease, Some((tab, None)))
-            .map(|(result, _)| result)
-    })
+    let in_tab = context.clone().with_selected_tab(tab.clone(), None);
+    execute_ref_action_with_context(args, adapter, request, &in_tab)
 }

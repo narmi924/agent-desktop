@@ -188,8 +188,11 @@ mod imp {
     /// whose calls cannot be bounded is one this crate should refuse, not one
     /// it should quietly accept.
     ///
-    /// Automatic focus is off so explicit focus actions own activation. UIA
-    /// otherwise sets focus implicitly before invoking many control patterns.
+    /// `AutoSetFocus` is turned off. Left at its default of true, every
+    /// control pattern call first sets focus to its target and so activates
+    /// the target's window (A31-1); with it off, a pattern call moves neither
+    /// focus nor the foreground (A31-2). The product decides focus
+    /// explicitly through its `SetFocus` rung.
     fn create_bounded_client() -> Result<UIAutomation, AdapterError> {
         let client: IUIAutomation2 = unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_ALL) }
             .map_err(|error| unbounded_client_error(error.code().0))?;
@@ -205,6 +208,9 @@ mod imp {
                 .map_err(|error| unbounded_client_error(error.code().0))?;
             client
                 .SetTransactionTimeout(super::TRANSACTION_TIMEOUT_MS)
+                .map_err(|error| unbounded_client_error(error.code().0))?;
+            client
+                .SetAutoSetFocus(false)
                 .map_err(|error| unbounded_client_error(error.code().0))?;
         }
         let automation: IUIAutomation = client.into();

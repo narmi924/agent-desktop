@@ -102,7 +102,7 @@ fn chromium_refused() -> AdapterError {
         ErrorCode::ActionNotSupported,
         "Chromium and Electron windows take no characters sent in the background",
     )
-    .with_suggestion("Type with --headed type --window-id, which brings the window forward and uses the real keyboard")
+    .with_suggestion("Typing there needs the window in front and the real keyboard; use --headed type --window-id only if the user explicitly asked for that")
     .with_disposition(DeliverySemantics::not_delivered())
 }
 

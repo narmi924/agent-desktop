@@ -31,8 +31,8 @@ pub fn execute(
     super::helpers::validate_post_action_wait(context)?;
     if !context.is_headed() {
         return Err(AppError::invalid_input_with_suggestion(
-            "Typing into a window without a ref needs --headed",
-            "Add --headed: the window is brought to the front and the real keyboard types into the place that has focus.",
+            "Typing into a window without a ref uses the real keyboard",
+            "The window is brought to the front and the real keyboard types where it has focus; use --headed only if the user explicitly asked for that, otherwise try --post.",
         ));
     }
     if args.text.is_empty() {

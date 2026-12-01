@@ -14,8 +14,25 @@ pub fn attach(mut value: Value, since: &str, context: &CommandContext) -> Result
     let store = RefStore::for_session(context.session_id())?;
     let before = store.load_snapshot(since)?;
     let after = store.load_snapshot(&current_id)?;
-    value["changes"] = compare(before.entries(), after.entries(), &current_id);
+    let (before, after) = (entries(&before)?, entries(&after)?);
+    value["changes"] = compare(refs(&before), refs(&after), &current_id);
     Ok(value)
+}
+
+/// A saved snapshot's refs by id, read from its saved form, which lists each
+/// ref beside its entry.
+fn entries(map: &crate::refs::RefMap) -> Result<HashMap<String, RefEntry>, AppError> {
+    #[derive(serde::Deserialize)]
+    struct Saved {
+        inner: HashMap<String, RefEntry>,
+    }
+    let saved: Saved = serde_json::from_value(serde_json::to_value(map).map_err(AppError::Json)?)
+        .map_err(AppError::Json)?;
+    Ok(saved.inner)
+}
+
+fn refs(map: &HashMap<String, RefEntry>) -> impl Iterator<Item = (&str, &RefEntry)> {
+    map.iter().map(|(id, entry)| (id.as_str(), entry))
 }
 
 fn key(entry: &RefEntry) -> Key {

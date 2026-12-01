@@ -1,8 +1,7 @@
 //! `execute_action` match over every `Action` variant.
 //!
 //! Click sends `BM_CLICK` to a push button that is its own window (see
-//! `native_button`) and otherwise routes through the Invoke + Legacy chain.
-//! SetValue / Clear route
+//! `native_button`) and otherwise routes through `click`. SetValue / Clear route
 //! through `value_write`. Toggle / Check / Uncheck and Expand / Collapse route
 //! through `toggle_state` and `disclosure`. Select and Scroll route through
 //! their dedicated modules. SetFocus routes through `focus`.
@@ -11,31 +10,22 @@
 //! click legs route through `physical_keyboard` and `physical_click`.
 
 use agent_desktop_core::{
-    Action, ActionResult, ActionStep, AdapterError, Deadline, ErrorCode, InteractionLease,
-    InteractionPolicy, NativeHandle, actions::action_request::ActionRequest,
+    Action, ActionResult, AdapterError, Deadline, ErrorCode, InteractionLease, NativeHandle,
+    actions::action_request::ActionRequest,
 };
-
-/// Availability flags for the Click chain's two rungs, bundled so
-/// `click_chain_judged_for` stays within the 5-parameter cap.
-pub(crate) struct ClickAvailability {
-    pub(crate) invoke_available: bool,
-    pub(crate) legacy_available: bool,
-}
 
 #[cfg(target_os = "windows")]
 mod imp {
     use super::{
-        Action, ActionRequest, ActionResult, ActionStep, AdapterError, ClickAvailability, Deadline,
-        ErrorCode, InteractionLease, InteractionPolicy, NativeHandle,
+        Action, ActionRequest, ActionResult, AdapterError, Deadline, ErrorCode, InteractionLease,
+        NativeHandle,
     };
-    use crate::actions::chain::{
-        CLICK_CHAIN, ChainRung, DeliveryOutcome, INVOKE_LABEL, build_step, execute_chain, gated,
-        invoke_available, invoke_pattern_delivered,
-    };
+
+    use crate::actions::chain::invoke_available;
+    use crate::actions::click::click_steps;
     use crate::actions::click_disclosure::{ClickRoute, route_for as click_route_for};
-    use crate::actions::disclosure::{collapse_steps, expand_steps};
+    use crate::actions::disclosure::disclosure_steps;
     use crate::actions::focus::focus_element;
-    use crate::actions::mutation::{classify_success, classify_write};
     use crate::actions::native_button;
     use crate::actions::physical_click::{
         ClickSpec, double_click_steps, physical_click_steps, right_click_steps, triple_click_steps,
@@ -46,16 +36,10 @@ mod imp {
     use crate::actions::scroll::scroll_steps;
     use crate::actions::scroll_into_view::scroll_into_view_outcome;
     use crate::actions::select::select_steps;
-    use crate::actions::toggle_state::{check_steps, toggle_steps, uncheck_steps};
+    use crate::actions::toggle_state::{ToggleGoal, toggle_steps};
     use crate::actions::value_write::{clear_steps, set_value_steps};
-    use crate::tree::element::{UIAElement, uia_element};
+    use crate::tree::element::uia_element;
     use crate::tree::live_read::corroborate_verified_process;
-    use crate::tree::properties::property_ids::TreeProperty;
-    use crate::tree::properties::read_one;
-    use agent_desktop_core::LocatorField;
-    use uiautomation::patterns::UILegacyIAccessiblePattern;
-
-    const LEGACY_LABEL: &str = "LegacyIAccessible.DoDefaultAction";
 
     pub(crate) fn execute_action_impl(
         handle: &NativeHandle,
@@ -89,7 +73,7 @@ mod imp {
             }
             Action::Click => execute_click(element, request.policy, deadline),
             Action::SetFocus => focus_element(element, &request, deadline),
-            Action::ScrollTo => execute_scroll_to(handle, lease),
+            Action::ScrollTo => execute_scroll_to(handle, request.policy, lease),
             Action::TypeText(text) => {
                 let steps = type_text_steps(
                     element,
@@ -146,34 +130,45 @@ mod imp {
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::Toggle => {
-                let steps = toggle_steps(element, request.policy, deadline)?;
+                let steps = toggle_steps(element, ToggleGoal::Flip, request.policy, deadline)?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::Check => {
-                let steps = check_steps(element, request.policy, deadline)?;
+                let steps =
+                    toggle_steps(element, ToggleGoal::Checked(true), request.policy, deadline)?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::Uncheck => {
-                let steps = uncheck_steps(element, request.policy, deadline)?;
+                let steps = toggle_steps(
+                    element,
+                    ToggleGoal::Checked(false),
+                    request.policy,
+                    deadline,
+                )?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::Expand => {
-                let steps = expand_steps(element, request.policy, deadline)?;
+                let steps = disclosure_steps(element, true, request.policy, deadline)?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::Collapse => {
-                let steps = collapse_steps(element, request.policy, deadline)?;
+                let steps = disclosure_steps(element, false, request.policy, deadline)?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::Select(value) => {
-                let steps = select_steps(element, value, deadline)?;
+                let steps = select_steps(element, value, request.policy, deadline)?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::Scroll(direction, amount) => {
                 let steps = if request.scroll_by_viewport() {
-                    crate::actions::scroll::scroll_viewport(element, direction, deadline)?
+                    crate::actions::scroll::scroll_viewport(
+                        element,
+                        direction,
+                        request.policy,
+                        deadline,
+                    )?
                 } else {
-                    scroll_steps(element, direction, *amount, deadline)?
+                    scroll_steps(element, direction, *amount, request.policy, deadline)?
                 };
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
@@ -214,27 +209,25 @@ mod imp {
 
     fn execute_scroll_to(
         handle: &NativeHandle,
+        policy: agent_desktop_core::InteractionPolicy,
         lease: &InteractionLease,
     ) -> Result<ActionResult, AdapterError> {
-        let done = scroll_into_view_outcome(handle, lease)?;
+        let done = scroll_into_view_outcome(handle, lease, policy)?;
         Ok(ActionResult::from_execution(
             &Action::ScrollTo,
-            vec![build_step(done.label, done.outcome)],
+            vec![done.outcome.step(done.label)],
         ))
     }
 
     fn execute_click(
-        element: &UIAElement,
-        policy: InteractionPolicy,
+        element: &crate::tree::element::UIAElement,
+        policy: agent_desktop_core::InteractionPolicy,
         deadline: Deadline,
     ) -> Result<ActionResult, AdapterError> {
-        let invoke = invoke_available(element);
-        if let ClickRoute::Disclose { want_expanded } = click_route_for(element, invoke) {
-            let steps = if want_expanded {
-                expand_steps(element, policy, deadline)?
-            } else {
-                collapse_steps(element, policy, deadline)?
-            };
+        if let ClickRoute::Disclose { want_expanded } =
+            click_route_for(element, invoke_available(element))
+        {
+            let steps = disclosure_steps(element, want_expanded, policy, deadline)?;
             return Ok(ActionResult::from_execution(&Action::Click, steps));
         }
         if let Some(button) = native_button::push_button_window(element) {
@@ -242,69 +235,8 @@ mod imp {
                 return Ok(result);
             }
         }
-        let steps = click_chain_judged_for(
-            deadline,
-            policy,
-            ClickAvailability {
-                invoke_available: invoke,
-                legacy_available: click_legacy_available(element),
-            },
-            || {
-                Ok(DeliveryOutcome::from_delivery(
-                    invoke_pattern_delivered(element)?,
-                    false,
-                ))
-            },
-            || legacy_default_action(element),
-        )?;
+        let steps = click_steps(element, policy, deadline)?;
         Ok(ActionResult::from_execution(&Action::Click, steps))
-    }
-
-    pub(crate) fn click_legacy_available(element: &UIAElement) -> bool {
-        matches!(
-            read_one(element, TreeProperty::LegacyDefaultAction).text(),
-            LocatorField::Known(text) if !text.trim().is_empty()
-        )
-    }
-
-    /// Click chain with injected rungs — unit-test seam and live path.
-    pub(crate) fn click_chain_judged_for(
-        deadline: Deadline,
-        policy: InteractionPolicy,
-        availability: ClickAvailability,
-        mut invoke: impl FnMut() -> Result<DeliveryOutcome, AdapterError>,
-        mut legacy: impl FnMut() -> Result<DeliveryOutcome, AdapterError>,
-    ) -> Result<Vec<ActionStep>, AdapterError> {
-        let mut invoke_run = gated(availability.invoke_available, &mut invoke);
-        let mut legacy_run = gated(availability.legacy_available, &mut legacy);
-        execute_chain(
-            deadline,
-            &CLICK_CHAIN,
-            policy,
-            &mut [
-                ChainRung {
-                    label: INVOKE_LABEL,
-                    requires_headed: false,
-                    run: &mut invoke_run,
-                },
-                ChainRung {
-                    label: LEGACY_LABEL,
-                    requires_headed: false,
-                    run: &mut legacy_run,
-                },
-            ],
-        )
-    }
-
-    fn legacy_default_action(element: &UIAElement) -> Result<DeliveryOutcome, AdapterError> {
-        let delivered = match element.0.get_pattern::<UILegacyIAccessiblePattern>() {
-            Ok(pattern) => match pattern.do_default_action() {
-                Ok(()) => classify_success()?,
-                Err(error) => classify_write("DoDefaultAction", LEGACY_LABEL, &error)?,
-            },
-            Err(error) => classify_write("get_pattern", LEGACY_LABEL, &error)?,
-        };
-        Ok(DeliveryOutcome::from_delivery(delivered, false))
     }
 }
 
@@ -324,12 +256,5 @@ mod imp {
 pub(crate) use imp::execute_action_impl;
 
 #[cfg(all(test, target_os = "windows"))]
-pub(crate) use imp::click_chain_judged_for;
-
-#[cfg(all(test, target_os = "windows"))]
 #[path = "dispatch_tests.rs"]
 mod tests;
-
-#[cfg(all(test, target_os = "windows"))]
-#[path = "dispatch_r2_tests.rs"]
-mod r2_tests;

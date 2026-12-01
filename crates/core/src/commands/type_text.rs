@@ -172,7 +172,7 @@ pub fn execute_entry(
         && (args.interval_ms.is_none() || !context.is_headed() || args.text.is_empty())
     {
         return Err(AppError::invalid_input(
-            "Typing in a selected tab requires text, --headed and --interval-ms",
+            "Typing in a selected tab uses the real keyboard and needs text and --interval-ms; use --headed only if the user explicitly asked for that",
         ));
     }
     if args.text.len() > MAX_TEXT_LEN {
@@ -182,7 +182,7 @@ pub fn execute_entry(
     }
     if entry.caret.is_some() && !context.is_headed() {
         return Err(AppError::invalid_input(
-            "--at moves the caret with a key press and needs --headed",
+            "--at moves the caret with a real key press; use --headed only if the user explicitly asked for that",
         ));
     }
     let enters = refuse_unplanned_line_break(&args, &entry, context)?;

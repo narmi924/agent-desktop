@@ -26,6 +26,12 @@ pub(crate) mod system_cursor;
 
 use agent_desktop_core::AdapterError;
 
+/// The helper this process was started as, if any: an agent pointer keeper or
+/// watcher, or else the cursor overlay. `None` means run a command.
+pub(crate) fn child_from_env() -> Option<Result<(), AdapterError>> {
+    entry_from_env().or_else(crate::system::cursor_overlay::child::entry_from_env)
+}
+
 /// `Some` when this process was started as a keeper or a watcher, which then
 /// never reaches the command line parser. Otherwise restores a pointer an
 /// earlier keeper left swapped and returns `None`.

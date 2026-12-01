@@ -11,6 +11,7 @@ pub(super) struct CommandOptions {
     pub agent_id: Option<String>,
     pub human: Option<crate::HumanInput>,
     pub guards: super::action_guards::ActionGuards,
+    pub selected_tab: Option<(crate::RefEntry, Option<crate::RefEntry>)>,
 }
 
 impl CommandOptions {
@@ -23,6 +24,7 @@ impl CommandOptions {
             agent_id: self.agent_id.clone(),
             human: self.human,
             guards: self.guards.clone(),
+            selected_tab: None,
         }
     }
 }

@@ -1,4 +1,5 @@
-use super::{Burst, TypeArgs, burst_around, deliver, execute_landing};
+use super::{Burst, TypeArgs, burst_around, deliver, in_tab};
+use crate::commands::helpers::execute_ref_action_landing;
 use crate::{
     Action, AdapterError, AppError, CommandContext, DeliverySemantics, KeyCombo, Modifier,
     PlatformAdapter, RefEntry, commands::helpers::RefArgs,
@@ -43,15 +44,14 @@ pub(super) fn start(
     }
     let mut select_all = context.request_base(key("a", vec![Modifier::Ctrl]));
     select_all.delivery.focused_page_typing = true;
-    let (_, handle) = execute_landing(
+    let (_, handle) = execute_ref_action_landing(
         RefArgs {
             ref_id: args.ref_id.clone(),
             timeout_ms: None,
         },
         adapter,
         select_all,
-        context,
-        Some(tab),
+        &in_tab(context, Some(tab)),
     )?;
     let burst = burst_around(handle, &args.ref_id, context, adapter, Some(tab))?;
     press(&burst, adapter, context, key("forwarddelete", vec![]))

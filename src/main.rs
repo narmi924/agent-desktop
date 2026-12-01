@@ -18,14 +18,13 @@ mod visual_debug;
 mod test_noop_ops;
 
 use agent_desktop_core::{
-    AdapterError, AppError, DeliverySemantics, ErrorCode, InputOps, SystemOps,
+    AdapterError, AppError, DeliverySemantics, ErrorCode, SystemOps,
     context::{CommandContext, WaitSelector},
     response::output::{ErrorPayload, Response},
     session::resolve_active_session,
 };
 use clap::{CommandFactory, FromArgMatches};
 use cli::{Cli, Commands};
-use cli_args::sandbox::SandboxActionCli;
 use cli_args::skills::SkillsAction;
 use std::io::{BufWriter, Write};
 use std::process::ExitCode;
@@ -40,10 +39,7 @@ fn main() -> ExitCode {
 }
 
 fn run_command() -> ExitCode {
-    let child = build_adapter()
-        .run_agent_pointer_child()
-        .or_else(|| build_adapter().run_cursor_overlay_child());
-    if let Some(result) = child {
+    if let Some(result) = build_adapter().run_cursor_overlay_child() {
         return if result.is_ok() {
             ExitCode::SUCCESS
         } else {
@@ -110,7 +106,7 @@ fn run() -> ExitCode {
 
     let cmd_name = cmd.name();
     if let Commands::Sandbox(args) = &cmd
-        && let SandboxActionCli::Exec(exec) = &args.action
+        && let cli_args::sandbox::SandboxActionCli::Exec(exec) = &args.action
     {
         return dispatch::sandbox::run_exec(&cli, exec, cmd_name, &build_adapter());
     }
@@ -139,9 +135,17 @@ fn report_parse_failure(e: clap::Error) -> ExitCode {
             Err(write_err) => report_output_failure(write_err),
         };
     }
-    let summary = diagnostic::clap_error_summary(&e.to_string());
-    let error = AppError::invalid_input(diagnostic::bounded_text(&summary, 512));
+    let rendered = e.to_string();
+    let summary = diagnostic::clap_error_summary(&rendered);
     let command_name = diagnostic::clap_command_name(std::env::args().skip(1));
+    let message = diagnostic::bounded_text(&summary, 512);
+    let error = match diagnostic::clap_error_suggestion(&rendered, &command_name) {
+        Some(suggestion) => AppError::invalid_input_with_suggestion(
+            message,
+            diagnostic::bounded_text(&suggestion, 512),
+        ),
+        None => AppError::invalid_input(message),
+    };
     if let Err(write_err) = emit_response(&Response::err(
         &command_name,
         ErrorPayload::from_app_error(&error),
@@ -194,9 +198,7 @@ fn execute_with_deadline(
             .map_err(pre_dispatch_error)?;
             let context = CommandContext::new(session_id, cli.trace, cli.trace_strict)
                 .map_err(pre_dispatch_error)?
-                .with_headed(cli.interaction.headed)
-                .with_human(cli.interaction.human_input())
-                .with_guards(cli.interaction.guards())
+                .with_style(cli.interaction.style())
                 .with_wait_selector(wait_selector.clone());
             let agent_id = cli
                 .identity
@@ -287,7 +289,6 @@ fn execute_with_adapter(
     };
     command_policy::preflight(&cmd, &report)?;
     command_policy::preflight_context(&cmd, context)?;
-    command_policy::refuse_input_while_locked(&cmd, context.is_headed(), adapter)?;
 
     if debug.debug && report.screen_recording_denied() {
         return Err(pre_dispatch_error(

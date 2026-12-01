@@ -16,10 +16,6 @@ impl InputOps for WindowsAdapter {
         Ok(report)
     }
 
-    fn run_agent_pointer_child(&self) -> Option<Result<(), AdapterError>> {
-        crate::system::agent_pointer::entry_from_env()
-    }
-
     fn restore_agent_pointer(&self) -> Result<bool, AdapterError> {
         crate::system::agent_pointer::restore_now()
     }
@@ -82,6 +78,16 @@ impl InputOps for WindowsAdapter {
         deadline: Deadline,
     ) -> Result<bool, AdapterError> {
         crate::input::drag_frame::patch_matches(frame, image, local, deadline)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn crop_screenshot(
+        &self,
+        image: agent_desktop_core::ImageBuffer,
+        region: [u32; 4],
+        deadline: Deadline,
+    ) -> Result<agent_desktop_core::ImageBuffer, AdapterError> {
+        crate::system::capture::png_codec::crop(image, region, deadline)
     }
 
     #[cfg(target_os = "windows")]

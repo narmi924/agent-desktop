@@ -1,4 +1,4 @@
-use crate::commands::helpers::{RefArgs, execute_ref_action_dispatching, load_ref_entry};
+use crate::commands::helpers::{RefArgs, execute_ref_action_with_context, load_ref_entry};
 use crate::{Action, AppError, CommandContext, PlatformAdapter};
 use serde_json::Value;
 
@@ -40,15 +40,8 @@ pub fn execute(
     let by_viewport = matches!(action, Action::Scroll(_, _));
     let mut request = context.request_base(action);
     request.delivery.scroll_by_viewport = by_viewport;
-    execute_ref_action_dispatching(args, adapter, request, context, |target, request, lease| {
-        crate::ref_action::dispatch_resolved_landing(
-            target,
-            request,
-            lease,
-            Some((&tab, Some(&doc))),
-        )
-        .map(|(result, _)| result)
-    })
+    let in_tab = context.clone().with_selected_tab(tab, Some(doc));
+    execute_ref_action_with_context(args, adapter, request, &in_tab)
 }
 
 #[cfg(test)]

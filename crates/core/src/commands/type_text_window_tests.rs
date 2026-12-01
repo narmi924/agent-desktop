@@ -16,6 +16,7 @@ struct DrawnWindowAdapter {
 
 fn app() -> crate::AppInfo {
     crate::AppInfo {
+        aliases: Vec::new(),
         name: "Drawn".into(),
         pid: crate::ProcessId::new(7),
         bundle_id: None,
@@ -40,8 +41,12 @@ fn window(id: &str) -> crate::WindowInfo {
 }
 
 impl ObservationOps for DrawnWindowAdapter {
-    fn list_apps(&self, _deadline: crate::Deadline) -> Result<Vec<crate::AppInfo>, AdapterError> {
-        Ok(vec![app()])
+    fn query_app_inventory(
+        &self,
+        query: crate::AppInventoryQuery<'_>,
+        _deadline: crate::Deadline,
+    ) -> Result<crate::AppInventory, AdapterError> {
+        Ok(query.answer(vec![app()]))
     }
 
     fn list_windows(
@@ -109,9 +114,9 @@ impl SystemOps for DrawnWindowAdapter {
         &self,
         window: &crate::WindowInfo,
         _lease: &crate::InteractionLease,
-    ) -> Result<(), AdapterError> {
+    ) -> Result<DeliverySemantics, AdapterError> {
         *self.focused.lock().unwrap() = Some(window.id.clone());
-        Ok(())
+        Ok(DeliverySemantics::delivered_verified())
     }
 
     fn focused_window(

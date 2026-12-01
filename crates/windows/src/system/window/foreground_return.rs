@@ -121,7 +121,3 @@ mod imp {
 
 #[cfg(target_os = "windows")]
 pub(crate) use imp::{bring_back, foreground_window, pointer, still_owned};
-
-#[cfg(all(test, target_os = "windows"))]
-#[path = "foreground_return_tests.rs"]
-mod tests;

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use agent_desktop_core::{
-    AdapterError, Deadline, ErrorCode, system::launch_options::LaunchOptions,
+    AdapterError, Deadline, ErrorCode, InteractionLease, system::launch_options::LaunchOptions,
     system::launch_result::LaunchResult,
 };
 
@@ -14,16 +14,14 @@ use super::super::launch_path::{launch_identifier, resolve_executable, validate_
 
 const CANDIDATE_LIMIT: usize = 8;
 
-/// `None` when `id` is a path or a system program the ordinary launch path
-/// handles; otherwise the launch of the Start menu entry `id` names.
+/// The launch of the Start menu entry `id` names, for an `id` that
+/// `handled_by_path` leaves to this catalog.
 pub(super) fn launch_installed(
     id: &str,
     options: &LaunchOptions,
     deadline: Deadline,
-) -> Result<Option<LaunchResult>, AdapterError> {
-    if handled_by_path(id) {
-        return Ok(None);
-    }
+    lease: InteractionLease,
+) -> Result<LaunchResult, AdapterError> {
     let entries = app_catalog::load(deadline).map_err(super::before_launch)?;
     let entry = match app_catalog::find(&entries, id) {
         Lookup::Found(entry) => entry,
@@ -32,16 +30,15 @@ pub(super) fn launch_installed(
     };
     match &entry.target {
         CatalogTarget::Packaged => super::launch_packaged::launch(entry, options, deadline),
-        CatalogTarget::Program(program) => launch_program(program, options, deadline),
+        CatalogTarget::Program(program) => launch_program(program, options, deadline, lease),
     }
-    .map(Some)
 }
 
 /// A separator makes `id` a path, except in the one id form the Apps folder
 /// writes with one: a known folder's `{GUID}` followed by the program's path
 /// inside it. Any other path, absolute or not, keeps the path rules and their
 /// errors.
-fn handled_by_path(id: &str) -> bool {
+pub(super) fn handled_by_path(id: &str) -> bool {
     if id.trim().is_empty() || id.chars().any(char::is_control) {
         return true;
     }
@@ -61,6 +58,7 @@ fn launch_program(
     program: &ProgramTarget,
     options: &LaunchOptions,
     deadline: Deadline,
+    lease: InteractionLease,
 ) -> Result<LaunchResult, AdapterError> {
     if !program.path.is_file() {
         return Err(super::before_launch(
@@ -77,16 +75,27 @@ fn launch_program(
     }
     let id = program.path.to_string_lossy().into_owned();
     let Some(arguments) = &program.arguments else {
-        return super::launch_path_target(&id, &merged, deadline);
+        return super::launch_path_target(&id, &merged, deadline, lease);
     };
     merged.args = app_catalog::split_arguments(arguments)
         .into_iter()
         .chain(options.args.iter().cloned())
         .collect();
     validate_launch_options(&merged).map_err(super::before_launch)?;
-    let (pid, token) = super::create_process(&program.path, &merged, deadline)?;
-    let window = super::observe_window(pid, &token, &merged, deadline)?;
-    Ok(super::launch_result(&id, pid, token, window))
+    let known_windows = super::launch_watch::window_ids(deadline);
+    let (pid, token, started_ms) = super::create_process(&program.path, &merged, deadline)?;
+    let target = super::Target {
+        pid,
+        process_instance: &token,
+        started_ms,
+        resident: known_windows.map(|known_windows| super::Resident {
+            image: program.path.clone(),
+            known_windows,
+        }),
+    };
+    let sighting = super::observe_window(&target, &merged, deadline)?;
+    drop(lease);
+    Ok(super::spawned_result(&id, pid, token, sighting))
 }
 
 fn not_installed(id: &str) -> AdapterError {

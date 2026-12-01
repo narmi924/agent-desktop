@@ -73,7 +73,7 @@ pub fn post_click(
     crate::validate_mouse_click_count(count)?;
     if !event.modifiers.is_empty() {
         return Err(AppError::invalid_input(
-            "A posted click cannot hold modifier keys; use --headed mouse-click --frame for a modified click",
+            "A posted click cannot hold modifier keys; a modified click needs the real mouse, so use --headed mouse-click --frame only if the user explicitly asked for that",
         ));
     }
     let image = read_frame_image(target.image)?;

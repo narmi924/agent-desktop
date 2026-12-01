@@ -65,6 +65,14 @@ pub(crate) struct InteractionArgs {
 }
 
 impl InteractionArgs {
+    pub(crate) fn style(&self) -> agent_desktop_core::context::action_guards::InputStyle {
+        agent_desktop_core::context::action_guards::InputStyle {
+            headed: self.headed,
+            human: self.human_input(),
+            guards: self.guards(),
+        }
+    }
+
     pub(crate) fn guards(&self) -> agent_desktop_core::context::action_guards::ActionGuards {
         agent_desktop_core::context::action_guards::ActionGuards {
             expect_file: self.expect_file.clone(),

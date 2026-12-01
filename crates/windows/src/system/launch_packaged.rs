@@ -4,8 +4,8 @@
 //! system hosts run in a package's name without the app being open.
 
 use agent_desktop_core::{
-    AdapterError, Deadline, ErrorCode, ProcessId, system::launch_options::LaunchOptions,
-    system::launch_result::LaunchResult,
+    AdapterError, Deadline, ErrorCode, LaunchArrival, ProcessId,
+    system::launch_options::LaunchOptions, system::launch_result::LaunchResult,
 };
 
 use super::super::app_catalog::CatalogEntry;
@@ -38,13 +38,14 @@ pub(super) fn launch(
                     .is_some_and(|app_id| app_id.eq_ignore_ascii_case(&entry.id))
         })
         .collect();
-    let (pid, name) = match running.as_slice() {
+    let (pid, name, attached) = match running.as_slice() {
         [] => {
             deadline.ensure_remaining().map_err(super::before_launch)?;
             let pid = imp::activate(&entry.id, &options.args).map_err(super::before_launch)?;
-            (pid, process_name(pid).unwrap_or_else(|| entry.name.clone()))
+            let name = process_name(pid).unwrap_or_else(|| entry.name.clone());
+            (pid, name, false)
         }
-        [only] if options.attach_if_running => (only.pid, only.name.clone()),
+        [only] if options.attach_if_running => (only.pid, only.name.clone(), true),
         [only, ..] if !options.attach_if_running => {
             return Err(super::before_launch(
                 AdapterError::new(ErrorCode::ActionFailed, "Application is already running")
@@ -66,7 +67,7 @@ pub(super) fn launch(
             ));
         }
     };
-    let token = process_identity::token_for_pid(pid)
+    let identity = process_identity::ProcessIdentity::capture(pid)
         .map_err(super::after_launch)?
         .ok_or_else(|| {
             super::after_launch(
@@ -77,8 +78,25 @@ pub(super) fn launch(
                 .with_details(serde_json::json!({ "pid": pid, "complete": false })),
             )
         })?;
-    let window = super::observe_window(pid, &token, options, deadline)?;
-    Ok(super::launch_result(&name, pid, token, window))
+    let token = identity.token();
+    let target = super::Target {
+        pid,
+        process_instance: &token,
+        started_ms: identity.started_unix_ms(),
+        resident: None,
+    };
+    let sighting = super::observe_window(&target, options, deadline)?;
+    if !attached {
+        return Ok(super::spawned_result(&name, pid, token, sighting));
+    }
+    Ok(super::launch_result(super::Reported {
+        id: &name,
+        pid,
+        process_instance: token,
+        window: sighting.seen.map(|seen| seen.window),
+        arrival: LaunchArrival::Attached,
+        suggestion: None,
+    }))
 }
 
 fn process_name(pid: ProcessId) -> Option<String> {

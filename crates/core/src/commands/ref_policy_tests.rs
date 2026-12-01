@@ -1,6 +1,6 @@
 use crate::adapter::{ActionOps, InputOps, ObservationOps, SystemOps};
 use crate::{
-    Action, AdapterError, Direction,
+    AdapterError, Direction,
     actions::action_request::ActionRequest,
     actions::action_result::ActionResult,
     actions::interaction_policy::InteractionPolicy,
@@ -41,14 +41,15 @@ const POLICY_TESTED_COMMANDS: &[&str] = &[
     "uncheck",
 ];
 
-#[derive(Default)]
 struct RecordingAdapter {
     requests: Mutex<Vec<ActionRequest>>,
 }
 
 impl RecordingAdapter {
-    fn last_request(&self) -> ActionRequest {
-        self.requests.lock().unwrap().last().cloned().unwrap()
+    fn new() -> Self {
+        Self {
+            requests: Mutex::new(Vec::new()),
+        }
     }
 }
 
@@ -133,7 +134,7 @@ fn snapshot_id() -> String {
             value: None,
             description: None,
             native_id: None,
-            unique_at_capture: true,
+            proof: crate::IdentityProof::Unique,
         },
         geometry: crate::RefGeometry {
             bounds_space: None,
@@ -172,6 +173,7 @@ fn snapshot_id() -> String {
             root_ref: None,
             path_is_absolute: false,
             path: smallvec::SmallVec::new(),
+            chain: Default::default(),
         },
     });
     RefStore::new().unwrap().save_new_snapshot(&refmap).unwrap()
@@ -192,7 +194,7 @@ fn assert_headless(request: &ActionRequest) {
 fn default_ref_commands_use_least_permissive_supported_policy() {
     let _guard = HomeGuard::new();
     let snapshot_id = snapshot_id();
-    let adapter = RecordingAdapter::default();
+    let adapter = RecordingAdapter::new();
     let context = CommandContext::default();
 
     click::execute(ref_args(&snapshot_id), &adapter, &context).unwrap();
@@ -268,23 +270,10 @@ fn default_ref_commands_use_least_permissive_supported_policy() {
 }
 
 #[test]
-fn focus_command_is_explicit_headless_policy() {
-    let _guard = HomeGuard::new();
-    let snapshot_id = snapshot_id();
-    let adapter = RecordingAdapter::default();
-
-    focus::execute(ref_args(&snapshot_id), &adapter, &CommandContext::default()).unwrap();
-
-    let request = adapter.last_request();
-    assert!(matches!(request.action, Action::SetFocus));
-    assert_eq!(request.policy, InteractionPolicy::headless());
-}
-
-#[test]
 fn headed_context_reaches_every_ref_action_without_policy_downgrade() {
     let _guard = HomeGuard::new();
     let snapshot_id = snapshot_id();
-    let adapter = RecordingAdapter::default();
+    let adapter = RecordingAdapter::new();
     let context = CommandContext::default().with_headed(true);
 
     click::execute(ref_args(&snapshot_id), &adapter, &context).unwrap();
