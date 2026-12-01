@@ -1,6 +1,8 @@
 pub(crate) mod foreground_return;
 pub(crate) mod frame_identity;
 pub(crate) mod listing_retry;
+#[cfg(target_os = "windows")]
+pub(crate) mod waiting_dialog;
 pub(crate) mod window_activate;
 pub(crate) mod window_enum;
 pub(crate) mod window_identity;

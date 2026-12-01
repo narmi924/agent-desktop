@@ -14,8 +14,8 @@
 use super::mouse_post_keep::{PostDesk, wait_for_take};
 use crate::actions::foreground_keep::keep_foreground;
 use crate::input::elevation::ensure_target_integrity_allows_input;
-use crate::system::window::foreground_return;
 use crate::system::window::window_ops::parse_handle;
+use crate::system::window::{foreground_return, waiting_dialog};
 use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, DeliverySemantics, ErrorCode, MouseButton,
     MouseEvent, MouseEventKind, OperationReport, OperationTarget, Point, ProcessId,
@@ -146,15 +146,6 @@ fn outside_client_area() -> AdapterError {
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
-fn window_disabled() -> AdapterError {
-    AdapterError::new(
-        ErrorCode::ActionNotSupported,
-        "The window is disabled, so it takes no clicks; it usually waits for a dialog it opened",
-    )
-    .with_suggestion("Act on the dialog the window waits for")
-    .with_disposition(DeliverySemantics::not_delivered())
-}
-
 /// Posts a click at `local`, a point of the captured window in its own
 /// pixels, to the window under that point, and keeps the user's foreground
 /// window in front (see `mouse_post_keep`).
@@ -206,8 +197,8 @@ pub(crate) fn post_at(
         ));
     };
     agent_desktop_core::validate_mouse_click_count(count)?;
-    if unsafe { IsWindowEnabled(top) } == 0 {
-        return Err(window_disabled());
+    if !waiting_dialog::is_enabled(top) {
+        return Err(waiting_dialog::window_disabled_error(top));
     }
     let receiver = deepest_window(top, |parent| child_at(parent, physical));
     let _scope = WindowDpiScope::enter(receiver).ok_or_else(scale_unknown)?;

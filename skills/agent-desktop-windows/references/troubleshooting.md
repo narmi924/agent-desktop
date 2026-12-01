@@ -164,6 +164,22 @@ format means the write succeeded. Numeric tolerance is role-scoped: only
 `slider`, `incrementor`, `scrollbar` and `handle` compare numerically, so a
 `textfield` that stores `42.0` after you wrote `42` fails this way.
 
+## A click that opens a dialog
+
+A push button that is its own window, as in classic Win32 and WinForms apps, is
+clicked with a `BM_CLICK` message instead of UI Automation's Invoke. Invoke on
+such a button returns only when the button's handler does, so a button that
+opens a modal dialog held the click for the whole 20 s transaction timeout, and
+the app answered no read until the dialog closed. Now the click returns as soon
+as the dialog shows, with `details.click_handler` set to `opened_dialog` and
+`details.opened_dialog.window_id` naming it; act on that window next. The other
+values are `returned` and `still_running`. After `opened_dialog` or
+`still_running` the click was delivered: read before deciding, never click again.
+
+Input to a window that waits for its dialog is refused before anything is sent:
+`ACTION_NOT_SUPPORTED`, `not_delivered`, with `details.waiting_for` naming the
+dialog.
+
 ## Saving a document, headless, without keyboard input
 
 No `save` command exists. Saving is a menu path plus a dialog, and the whole

@@ -8,6 +8,8 @@ pub(crate) mod foreground_desk;
 pub(crate) mod foreground_keep;
 pub(crate) mod input_envelope_parity;
 pub(crate) mod mutation;
+#[cfg(target_os = "windows")]
+pub(crate) mod native_button;
 pub(crate) mod physical_click;
 pub(crate) mod physical_keyboard;
 pub(crate) mod physical_target;

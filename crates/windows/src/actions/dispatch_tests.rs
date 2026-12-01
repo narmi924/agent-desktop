@@ -244,7 +244,7 @@ fn no_affordance_click_chain_exhausts_not_delivered() {
 }
 
 #[test]
-fn live_fixture_click_delivers_invoke_or_legacy_unverified() {
+fn live_fixture_push_button_click_is_sent_as_bm_click() {
     ensure_test_apartment();
     let fixture = LocalFixture::create().expect("fixture");
     let handle = control_handle(fixture_window::find_button(fixture.handle())).expect("handle");
@@ -259,11 +259,16 @@ fn live_fixture_click_delivers_invoke_or_legacy_unverified() {
         .iter()
         .find(|step| matches!(step.outcome, ActionStepOutcome::Succeeded))
         .expect("a delivered step");
-    assert!(
-        succeeded.label() == "InvokePattern.Invoke"
-            || succeeded.label() == "LegacyIAccessible.DoDefaultAction",
-        "unexpected label {}",
-        succeeded.label()
+    assert_eq!(
+        succeeded.label(),
+        crate::actions::native_button::NATIVE_CLICK_LABEL
+    );
+    assert_eq!(
+        result
+            .details
+            .as_ref()
+            .map(|details| &details["click_handler"]),
+        Some(&serde_json::json!("returned"))
     );
     assert_eq!(succeeded.verified(), Some(false));
     assert_eq!(

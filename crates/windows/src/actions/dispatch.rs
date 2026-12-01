@@ -1,6 +1,8 @@
 //! `execute_action` match over every `Action` variant.
 //!
-//! Click routes through the Invoke + Legacy chain. SetValue / Clear route
+//! Click sends `BM_CLICK` to a push button that is its own window (see
+//! `native_button`) and otherwise routes through the Invoke + Legacy chain.
+//! SetValue / Clear route
 //! through `value_write`. Toggle / Check / Uncheck and Expand / Collapse route
 //! through `toggle_state` and `disclosure`. Select and Scroll route through
 //! their dedicated modules. SetFocus routes through `focus`.
@@ -34,6 +36,7 @@ mod imp {
     use crate::actions::disclosure::{collapse_steps, expand_steps};
     use crate::actions::focus::focus_element;
     use crate::actions::mutation::{classify_success, classify_write};
+    use crate::actions::native_button;
     use crate::actions::physical_click::{
         ClickSpec, double_click_steps, physical_click_steps, right_click_steps, triple_click_steps,
     };
@@ -233,6 +236,11 @@ mod imp {
                 collapse_steps(element, policy, deadline)?
             };
             return Ok(ActionResult::from_execution(&Action::Click, steps));
+        }
+        if let Some(button) = native_button::push_button_window(element) {
+            if let Some(result) = native_button::click(button, deadline)? {
+                return Ok(result);
+            }
         }
         let steps = click_chain_judged_for(
             deadline,
