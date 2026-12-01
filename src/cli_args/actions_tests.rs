@@ -222,3 +222,20 @@ fn mouse_click_post_needs_a_frame_and_refuses_modifiers_on_the_cli() {
         "a batch entry without the key moves the cursor as before"
     );
 }
+
+#[test]
+fn type_post_needs_a_window_and_takes_no_pace_tab_or_caret_on_the_cli() {
+    let posted =
+        TypeArgs::try_parse_from(["type", "--window-id", "w-1", "--post", "你好 hello"]).unwrap();
+    assert!(posted.post);
+    assert!(TypeArgs::try_parse_from(["type", "@s1:e1", "hi", "--post"]).is_err());
+    for extra in [
+        ["--interval-ms", "20"],
+        ["--entry-mode", "multiline"],
+        ["--at", "end"],
+    ] {
+        let mut args = vec!["type", "--window-id", "w-1", "--post", "hi"];
+        args.extend(extra);
+        assert!(TypeArgs::try_parse_from(args).is_err(), "{extra:?}");
+    }
+}

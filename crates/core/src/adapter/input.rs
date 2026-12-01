@@ -110,6 +110,19 @@ pub trait InputOps: Send + Sync {
         Err(AdapterError::not_supported("posted clicks"))
     }
 
+    /// Sends text to a window as character messages, for the place that
+    /// holds the keyboard inside it. The real keyboard is not used and no
+    /// window is brought forward, so only an app that acts on posted
+    /// characters responds. Nothing reads the text back.
+    fn post_text(
+        &self,
+        _window: &crate::WindowInfo,
+        _text: &str,
+        _lease: &InteractionLease,
+    ) -> Result<OperationReport, AdapterError> {
+        Err(AdapterError::not_supported("posted text"))
+    }
+
     /// Milliseconds since the person last used the keyboard or mouse.
     fn user_idle_ms(&self) -> Result<u64, AdapterError> {
         Err(AdapterError::not_supported("user idle time"))

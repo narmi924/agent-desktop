@@ -96,6 +96,16 @@ impl InputOps for WindowsAdapter {
     }
 
     #[cfg(target_os = "windows")]
+    fn post_text(
+        &self,
+        window: &agent_desktop_core::WindowInfo,
+        text: &str,
+        lease: &InteractionLease,
+    ) -> Result<OperationReport, AdapterError> {
+        crate::input::text_post::post_text(window, text, lease.deadline())
+    }
+
+    #[cfg(target_os = "windows")]
     fn drop_files(
         &self,
         drop: &agent_desktop_core::FileDrop,

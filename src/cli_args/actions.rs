@@ -127,6 +127,14 @@ pub(crate) struct TypeArgs {
     #[arg(long, value_enum, value_name = "PLACE")]
     #[serde(default)]
     pub at: Option<CaretPlaceArg>,
+    /// Windows: with --window-id, send the text to that window as character messages; the window stays where it is and the keyboard stays with the person, so --headed is not needed. Only apps that take posted characters respond (not Chromium or Electron); line breaks are refused
+    #[arg(
+        long,
+        requires = "window_id",
+        conflicts_with_all = ["interval_ms", "selected_tab", "entry_mode", "at"]
+    )]
+    #[serde(default)]
+    pub post: bool,
 }
 
 impl TypeArgs {

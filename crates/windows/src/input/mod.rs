@@ -52,6 +52,8 @@ pub(crate) mod mouse;
 #[cfg(target_os = "windows")]
 pub(crate) mod page_pointer;
 mod release_state;
+#[cfg(target_os = "windows")]
+pub(crate) mod text_post;
 
 #[cfg(all(test, target_os = "windows"))]
 pub(crate) use drag_state::DragReleaseGuard;

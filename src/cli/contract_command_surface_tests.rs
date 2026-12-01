@@ -30,6 +30,7 @@ const NON_COMMAND_MODULES: &[&str] = &[
     "surface_scope",
     "type_text_interval",
     "type_text_interval_verify",
+    "type_text_post",
     "type_text_window",
     "stale_retry_test_support",
     "wait_element",

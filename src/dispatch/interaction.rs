@@ -132,6 +132,11 @@ pub(super) fn type_text(
         ));
     }
     if let Some((window_id, text)) = window_text(&mut args)? {
+        if args.post {
+            return agent_desktop_core::commands::type_text_post::execute(
+                &window_id, &text, adapter,
+            );
+        }
         return agent_desktop_core::commands::type_text_window::execute(
             agent_desktop_core::commands::type_text_window::WindowTypeArgs {
                 window_id,

@@ -84,6 +84,7 @@ pub mod triple_click;
 pub mod type_text;
 mod type_text_interval;
 mod type_text_interval_verify;
+pub mod type_text_post;
 pub mod type_text_window;
 pub mod uncheck;
 pub mod version;

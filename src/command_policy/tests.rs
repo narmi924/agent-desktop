@@ -291,3 +291,29 @@ fn a_posted_click_is_a_background_action_that_the_locked_screen_does_not_stop() 
         "with --headed it is held to the rule for every headed change"
     );
 }
+
+fn type_command(args: serde_json::Value) -> Commands {
+    Commands::Type(serde_json::from_value(args).unwrap())
+}
+
+#[test]
+fn posted_text_needs_a_window_and_nothing_that_paces_or_places_it_also_from_a_batch() {
+    let report = PermissionReport::default();
+    let posted = |extra: serde_json::Value| {
+        let mut args = serde_json::json!({ "window_id": "w-1", "text": "你好", "post": true });
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        type_command(args)
+    };
+    assert!(preflight(&posted(serde_json::json!({})), &report).is_ok());
+    for refused in [
+        serde_json::json!({ "window_id": null, "ref_id": VALID_REF_ID }),
+        serde_json::json!({ "interval_ms": 20 }),
+        serde_json::json!({ "at": "end" }),
+        serde_json::json!({ "entry_mode": "multiline" }),
+    ] {
+        let err = preflight(&posted(refused.clone()), &report).unwrap_err();
+        assert_eq!(err.code(), "INVALID_ARGS", "{refused}");
+    }
+}
