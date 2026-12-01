@@ -15,6 +15,12 @@
 //! own focused field takes them. A click posted to WeChat did not move its
 //! focus to the input box, so the text arrives only where the app's focus
 //! already is, and the caller checks the window.
+//!
+//! An app may bring itself to the front when text arrives, and Windows lets it
+//! once the person has not touched the keyboard or mouse for a few minutes:
+//! WeChat did so after 18 idle minutes. The foreground is therefore watched
+//! after posting and given back as it is for a posted click (see
+//! `mouse_post_keep`).
 
 use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, DeliverySemantics, ErrorCode,
@@ -22,8 +28,11 @@ use agent_desktop_core::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{IsHungAppWindow, PostMessageW, WM_CHAR};
 
+use crate::actions::foreground_keep::keep_foreground;
 use crate::input::elevation::ensure_target_integrity_allows_input;
 use crate::input::mouse::mouse_post::{class_name, delivery_after_failure, window_process};
+use crate::input::mouse::mouse_post_keep::{PostDesk, wait_for_take};
+use crate::system::window::foreground_return;
 use crate::system::window::waiting_dialog;
 use crate::system::window::window_ops::parse_handle;
 
@@ -65,25 +74,22 @@ pub(crate) fn post_text(
     if unsafe { IsHungAppWindow(top) } != 0 {
         return Err(crate::tree::automation::unresponsive_window_error());
     }
-    let units = char_units(text);
-    for (index, unit) in units.iter().enumerate() {
-        if let Err(expired) = deadline.ensure_remaining() {
-            return Err(expired.with_disposition(delivery_after_failure(index + 1)));
-        }
-        if unsafe { PostMessageW(top, WM_CHAR, usize::from(*unit), ONE_PRESS) } == 0 {
-            return Err(crate::system::runtime::hresult::win32_last_error(
-                "Posting a character to the window failed",
-            )
-            .with_disposition(delivery_after_failure(index + 1)));
-        }
-    }
-    let result = ActionResult::delivered_unverified("type")
-        .with_steps(vec![ActionStep::succeeded("window_messages_posted")])
-        .with_details(serde_json::json!({
-            "delivery": "window_messages",
-            "receiver_class": class,
-            "characters_posted": units.len(),
-        }));
+    let desk = PostDesk {
+        target_pid: window_process(top).get(),
+        target_root: top as isize,
+    };
+    let before = foreground_return::foreground_window();
+    let result = keep_foreground(&desk, || {
+        let posted = post_units(top, &char_units(text), deadline)?;
+        wait_for_take(&desk, before);
+        Ok(ActionResult::delivered_unverified("type")
+            .with_steps(vec![ActionStep::succeeded("window_messages_posted")])
+            .with_details(serde_json::json!({
+                "delivery": "window_messages",
+                "receiver_class": class,
+                "characters_posted": posted,
+            })))
+    })?;
     Ok(OperationReport::new(
         result,
         OperationTarget::Window {
@@ -95,6 +101,26 @@ pub(crate) fn post_text(
             ),
         },
     ))
+}
+
+/// Posts each unit as a `WM_CHAR` and returns how many went out.
+fn post_units(
+    top: windows_sys::Win32::Foundation::HWND,
+    units: &[u16],
+    deadline: Deadline,
+) -> Result<usize, AdapterError> {
+    for (index, unit) in units.iter().enumerate() {
+        if let Err(expired) = deadline.ensure_remaining() {
+            return Err(expired.with_disposition(delivery_after_failure(index + 1)));
+        }
+        if unsafe { PostMessageW(top, WM_CHAR, usize::from(*unit), ONE_PRESS) } == 0 {
+            return Err(crate::system::runtime::hresult::win32_last_error(
+                "Posting a character to the window failed",
+            )
+            .with_disposition(delivery_after_failure(index + 1)));
+        }
+    }
+    Ok(units.len())
 }
 
 fn chromium_refused() -> AdapterError {
