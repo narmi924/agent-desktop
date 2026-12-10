@@ -93,10 +93,7 @@ fn launch_program(
         pid,
         process_instance: &token,
         started_ms,
-        resident: known_windows.map(|known_windows| super::Resident {
-            image: program.path.clone(),
-            known_windows,
-        }),
+        resident: known_windows.map(|known| super::Resident::of_launch(&program.path, pid, known)),
     };
     let sighting = super::observe_window(&target, &merged, deadline)?;
     drop(lease);
