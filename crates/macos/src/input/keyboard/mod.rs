@@ -1,3 +1,5 @@
+pub(crate) mod held_keys;
+pub(crate) mod key_plan;
 #[cfg(target_os = "macos")]
 pub(super) mod keyboard_event;
 pub(crate) mod keyboard_layout;
@@ -12,14 +14,8 @@ pub(crate) fn synthesize_key(
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     tracing::debug!(target_pid, "keyboard: synthesize atomic key press");
-    let key_code = crate::input::keyboard::keyboard_map::key_name_to_code(&combo.key)?;
-    crate::input::keyboard::keyboard_event::post_key(
-        key_code,
-        crate::input::mouse::event_flags(&combo.modifiers),
-        target_pid,
-        deadline,
-        (0, 1),
-    )
+    let steps = key_plan::plan_steps(combo)?;
+    keyboard_event::post_key(&steps, target_pid, deadline)
 }
 
 #[cfg(target_os = "macos")]
@@ -59,6 +55,23 @@ pub(crate) fn synthesize_text(
 #[cfg(target_os = "macos")]
 pub(crate) fn preflight_text(text: &str, deadline: Deadline) -> Result<(), AdapterError> {
     crate::input::keyboard::keyboard_event::preflight_text(text, deadline)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn text_chunks(text: &str) -> Result<Vec<Vec<u16>>, AdapterError> {
+    crate::input::keyboard::keyboard_event::text_chunks(text)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn post_unicode_chunk(
+    chunk: &[u16],
+    target_pid: i32,
+    deadline: Deadline,
+    delivery: &mut crate::actions::DeliveryTracker,
+) -> Result<(), AdapterError> {
+    crate::input::keyboard::keyboard_event::post_unicode_chunk(
+        chunk, target_pid, deadline, delivery,
+    )
 }
 
 #[cfg(test)]

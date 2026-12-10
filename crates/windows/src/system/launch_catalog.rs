@@ -19,9 +19,12 @@ const CANDIDATE_LIMIT: usize = 8;
 pub(super) fn launch_installed(
     id: &str,
     options: &LaunchOptions,
-    deadline: Deadline,
+    parent_deadline: Deadline,
     lease: InteractionLease,
 ) -> Result<LaunchResult, AdapterError> {
+    validate_launch_options(options).map_err(super::before_launch)?;
+    let deadline = super::launch_deadline(parent_deadline, options);
+    deadline.ensure_remaining().map_err(super::before_launch)?;
     let entries = app_catalog::load(deadline).map_err(super::before_launch)?;
     let entry = match app_catalog::find(&entries, id) {
         Lookup::Found(entry) => entry,
@@ -29,7 +32,9 @@ pub(super) fn launch_installed(
         Lookup::Ambiguous(hits) => return Err(super::before_launch(ambiguous(id, &hits))),
     };
     match &entry.target {
-        CatalogTarget::Packaged => super::launch_packaged::launch(entry, options, deadline),
+        CatalogTarget::Packaged => {
+            super::launch_packaged::launch_packaged(&entry.id, options, deadline, lease)
+        }
         CatalogTarget::Program(program) => launch_program(program, options, deadline, lease),
     }
 }
@@ -75,7 +80,7 @@ fn launch_program(
     }
     let id = program.path.to_string_lossy().into_owned();
     let Some(arguments) = &program.arguments else {
-        return super::launch_path_target(&id, &merged, deadline, lease);
+        return super::launch_app_impl(&id, &merged, lease);
     };
     merged.args = app_catalog::split_arguments(arguments)
         .into_iter()

@@ -1,6 +1,8 @@
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, Rect, WindowInfo};
 use core_foundation::{base::CFType, dictionary::CFDictionary, string::CFString};
 
+use super::cg_window_listing::dictionary_listing;
+
 pub(in crate::system) type WindowDictionary = CFDictionary<CFString, CFType>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,7 +69,9 @@ pub(crate) fn window_records_until(
     stabilize_records_until(deadline, || capture_once(deadline, scope))
 }
 
-fn capture_once(
+/// One read of the window list with no wait for two equal captures, for a
+/// caller that needs one pid's owner names and not a settled desktop.
+pub(crate) fn capture_once(
     deadline: Deadline,
     scope: WindowRecordScope<'_>,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
@@ -119,69 +123,65 @@ fn stabilize_records_until(
     }
 }
 
-/// Whether the inventory lists a window. A normal-level window is listed on or
-/// off screen. A floating, panel or utility window an application raises
-/// itself (below the Dock level, 20), as accessory apps do, is listed while
-/// on screen; off screen it is a hidden helper. System levels stay out.
-fn lists_window(layer: i64, on_screen: bool) -> bool {
-    match layer {
-        0 => true,
-        1..DOCK_WINDOW_LEVEL => on_screen,
-        _ => false,
-    }
-}
-
-const DOCK_WINDOW_LEVEL: i64 = 20;
-
 pub(crate) fn records_from_dictionaries(
     dictionaries: Vec<WindowDictionary>,
     scope: WindowRecordScope<'_>,
 ) -> Result<Vec<WindowRecord>, AdapterError> {
     let mut records = Vec::new();
     for dictionary in dictionaries {
-        let layer = required_int_field(&dictionary, "kCGWindowLayer")?;
-        let visible = bool_field(&dictionary, "kCGWindowIsOnscreen")?;
-        if !lists_window(layer, visible) {
+        let (listed, visible) = dictionary_listing(&dictionary)?;
+        if !listed {
             continue;
         }
-        let pid = i32::try_from(required_int_field(&dictionary, "kCGWindowOwnerPID")?)
-            .map_err(|_| invalid_field_error("kCGWindowOwnerPID"))?;
-        if pid <= 0 {
-            continue;
+        if let Some(record) = record_from_dictionary(&dictionary, scope, visible)? {
+            records.push(record);
         }
-        let window_number = required_int_field(&dictionary, "kCGWindowNumber")?;
-        if !scope.matches(pid, window_number) {
-            continue;
-        }
-        if dictionary
-            .find(CFString::new("kCGWindowOwnerName"))
-            .is_none()
-        {
-            continue;
-        }
-        let app_name = required_string_field(&dictionary, "kCGWindowOwnerName")?;
-        if app_name.is_empty() {
-            continue;
-        }
-        let bounds = rect_field(&dictionary, "kCGWindowBounds")
-            .ok_or_else(|| missing_field_error("kCGWindowBounds"))?;
-        records.push(WindowRecord {
-            app_name,
-            pid,
-            title: string_field(&dictionary, "kCGWindowName").filter(|title| !title.is_empty()),
-            window_number,
-            bounds,
-            visible,
-            process_instance: None,
-        });
     }
     Ok(records)
 }
 
+/// One window record from a CoreGraphics dictionary, or `None` when the scope skips it.
+pub(super) fn record_from_dictionary(
+    dictionary: &WindowDictionary,
+    scope: WindowRecordScope<'_>,
+    visible: bool,
+) -> Result<Option<WindowRecord>, AdapterError> {
+    let pid = i32::try_from(required_int_field(dictionary, "kCGWindowOwnerPID")?)
+        .map_err(|_| invalid_field_error("kCGWindowOwnerPID"))?;
+    let window_number = required_int_field(dictionary, "kCGWindowNumber")?;
+    if pid <= 0 || !scope.matches(pid, window_number) {
+        return Ok(None);
+    }
+    let owner = CFString::new("kCGWindowOwnerName");
+    if dictionary.find(&owner).is_none() {
+        return Ok(None);
+    }
+    let app_name = required_string_field(dictionary, "kCGWindowOwnerName")?;
+    if app_name.is_empty() {
+        return Ok(None);
+    }
+    let bounds = rect_field(dictionary, "kCGWindowBounds")
+        .ok_or_else(|| missing_field_error("kCGWindowBounds"))?;
+    Ok(Some(WindowRecord {
+        app_name,
+        pid,
+        title: string_field(dictionary, "kCGWindowName").filter(|title| !title.is_empty()),
+        window_number,
+        bounds,
+        visible,
+        process_instance: None,
+    }))
+}
+
 pub(super) fn window_dictionaries() -> Result<Vec<WindowDictionary>, AdapterError> {
+    dictionaries_with(window_list_options())
+}
+
+pub(super) fn dictionaries_with(
+    options: core_graphics::window::CGWindowListOption,
+) -> Result<Vec<WindowDictionary>, AdapterError> {
     use crate::tree::properties::cf_type::borrowed_cf_dictionary;
     use core_graphics::display::CGDisplay;
-    let options = window_list_options();
     let array = CGDisplay::window_list_info(options, None).ok_or_else(|| {
         inventory_error("CGWindowListCopyWindowInfo returned null instead of a window inventory")
     })?;
@@ -368,7 +368,7 @@ pub(crate) fn bool_field(dict: &WindowDictionary, key: &str) -> Result<bool, Ada
         .ok_or_else(|| invalid_field_error(key))
 }
 
-fn rect_field(dict: &WindowDictionary, key: &str) -> Option<Rect> {
+pub(super) fn rect_field(dict: &WindowDictionary, key: &str) -> Option<Rect> {
     use crate::tree::properties::cf_type::borrowed_cf_dictionary;
     use core_foundation::base::TCFType;
 

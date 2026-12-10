@@ -1,5 +1,6 @@
 use crate::ref_action::ref_action_context::RefActionContext;
-use crate::refs::resolve_saved_ref::{observe_whole_window, recorded_window};
+use crate::refs::resolve_saved_ref::observe_whole_window;
+use crate::refs::resolve_saved_ref::recorded_window::recorded_window;
 use crate::{AdapterError, RefEntry};
 
 fn refused(message: &str) -> AdapterError {
@@ -100,32 +101,19 @@ pub(crate) fn is_choice(target: &RefActionContext<'_>) -> bool {
     matches!(target.context.selected_tab(), Some((_, Some(_))))
 }
 
-/// The element to act on after a scroll: a page choice is resolved again
-/// through its native instance, since the scroll's own re-resolution does not
-/// require it; any other control keeps the element the scroll returned, or
-/// `fallback` when it returned none.
+/// The element a scroll recovered, except that a page choice is resolved again
+/// through its native instance, which the scroll's own re-resolution does not
+/// require. An error is the scroll's, since the scroll already moved the view.
 pub(crate) fn after_scroll(
     target: &RefActionContext<'_>,
     recovered: Option<crate::NativeHandle>,
-    fallback: impl FnOnce() -> Result<crate::NativeHandle, AdapterError>,
-) -> Result<crate::NativeHandle, AdapterError> {
-    match recovered {
-        Some(handle) if !is_choice(target) => Ok(handle),
-        _ => resolve_or(target, fallback),
+) -> Result<Option<crate::NativeHandle>, AdapterError> {
+    if !is_choice(target) {
+        return Ok(recovered);
     }
-}
-
-/// A page choice's element, after confirming its tab and document, or
-/// `fallback` for any other control.
-fn resolve_or(
-    target: &RefActionContext<'_>,
-    fallback: impl FnOnce() -> Result<crate::NativeHandle, AdapterError>,
-) -> Result<crate::NativeHandle, AdapterError> {
-    if is_choice(target) {
-        choice(target)
-    } else {
-        fallback()
-    }
+    choice(target)
+        .map(Some)
+        .map_err(crate::ref_action::ref_action_wait_support::note_preparatory_scroll)
 }
 
 /// A page choice's element, once its tab and document are confirmed.

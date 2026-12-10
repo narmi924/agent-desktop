@@ -225,7 +225,16 @@ impl ElementProperties {
         vocabulary: ResolvedVocabulary,
         node: &crate::tree::element::UIAElement,
     ) -> LocatorEvidence {
-        let mut evidence = self.locator_evidence(vocabulary);
+        Self::with_instance(self.locator_evidence(vocabulary), node)
+    }
+
+    /// Adds the element's runtime id to a tab's or an actionable control's
+    /// identifiers, so a ref tells apart two controls that read the same.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn with_instance(
+        mut evidence: LocatorEvidence,
+        node: &crate::tree::element::UIAElement,
+    ) -> LocatorEvidence {
         let prefix = if evidence.role.known().is_some_and(|r| r == "tab") {
             Some("tab-instance")
         } else if evidence
@@ -295,10 +304,13 @@ impl ElementProperties {
     }
 
     fn value_without_rich_edit_terminator(&self) -> LocatorField<String> {
-        let read = match self.get(TreeProperty::Value).text() {
-            LocatorField::Absent => self
-                .gated_range_text()
-                .map_or(LocatorField::Absent, LocatorField::Known),
+        let value = self.get(TreeProperty::Value).text();
+        let range_text = || self.gated_range_text();
+        let read = match value {
+            LocatorField::Absent => range_text().map_or(LocatorField::Absent, LocatorField::Known),
+            LocatorField::Known(text) if text.is_empty() => {
+                range_text().map_or(LocatorField::Known(text), LocatorField::Known)
+            }
             other => other,
         };
         project_value(read, self.is_rich_edit())

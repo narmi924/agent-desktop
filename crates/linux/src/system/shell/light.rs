@@ -1,13 +1,14 @@
-use crate::tree::placement::visibility::is_placed;
+use crate::tree::placement::extents::aimable;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
-use futures_util::future::{join, join_all, join5};
+use futures_util::future::{join_all, join5};
 use zbus::Connection;
-use zbus::zvariant::OwnedValue;
 
-use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, SharedBus, within};
+use crate::system::{ACCESSIBLE_INTERFACE, SharedBus, within};
 use crate::tree::properties::absence::UNKNOWN_OBJECT;
-use crate::tree::vocabulary::state_bits::{SHOWING, StateBits, VISIBLE};
-use crate::tree::{AtspiElement, COMPONENT_INTERFACE, Extents, list_children};
+use crate::tree::properties::node_read::read_name;
+use crate::tree::surfaces::window_extents::read_extents_async;
+use crate::tree::vocabulary::states::{SHOWING, StateBits};
+use crate::tree::{AtspiElement, Extents, list_children};
 
 const SCREEN_COORDINATES: u32 = 0;
 const LEVEL_IN_FLIGHT: usize = 48;
@@ -20,68 +21,34 @@ pub(crate) struct Light {
     pub(crate) name: String,
     pub(crate) extents: Option<Extents>,
     pub(crate) showing: bool,
-    pub(crate) visible: bool,
     pub(crate) children: Vec<AtspiElement>,
 }
 
 impl Light {
     pub(crate) fn placed(&self) -> Option<Extents> {
-        self.extents.filter(|extents| is_placed(*extents))
+        self.extents.filter(|extents| aimable(*extents))
     }
 }
 
 /// Whether two addresses name the same accessibility object, whatever else
 /// each was built with.
 pub(crate) fn same_object(left: &AtspiElement, right: &AtspiElement) -> bool {
-    left.bus_name() == right.bus_name() && left.path() == right.path()
-}
-
-/// How much of each node a walk reads. A structure read asks only for the
-/// role and the children, two bus calls per node; every other field of the
-/// `Light` it returns is left empty and must not be consulted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Detail {
-    Structure,
-    Full,
+    left.same_object(right)
 }
 
 /// Reads shell nodes. The bus implements it; a test substitutes a tree.
 pub(crate) trait Nodes {
     fn read(&self, element: &AtspiElement) -> Result<Light, AdapterError>;
 
-    fn read_structure(&self, element: &AtspiElement) -> Result<Light, AdapterError> {
-        self.read(element)
-    }
-
-    fn read_level(
-        &self,
-        elements: &[AtspiElement],
-        detail: Detail,
-    ) -> Vec<Result<Light, AdapterError>> {
-        elements
-            .iter()
-            .map(|element| match detail {
-                Detail::Structure => self.read_structure(element),
-                Detail::Full => self.read(element),
-            })
-            .collect()
+    fn read_level(&self, elements: &[AtspiElement]) -> Vec<Result<Light, AdapterError>> {
+        elements.iter().map(|element| self.read(element)).collect()
     }
 }
 
 async fn name_of(connection: &Connection, element: &AtspiElement) -> String {
-    let reply = connection
-        .call_method(
-            Some(element.bus_name()),
-            element.path(),
-            Some(PROPERTIES_INTERFACE),
-            "Get",
-            &(ACCESSIBLE_INTERFACE, "Name"),
-        )
-        .await;
-    reply
-        .ok()
-        .and_then(|reply| reply.body().deserialize::<OwnedValue>().ok())
-        .and_then(|value| value.downcast_ref::<&str>().ok().map(str::to_owned))
+    read_name(connection, element)
+        .await
+        .flatten()
         .unwrap_or_default()
 }
 
@@ -123,33 +90,10 @@ async fn states_of(connection: &Connection, element: &AtspiElement) -> Option<Ve
 }
 
 pub(crate) async fn extents_of(connection: &Connection, element: &AtspiElement) -> Option<Extents> {
-    if !crate::tree::properties::interface_support::supports(
-        connection,
-        element,
-        COMPONENT_INTERFACE,
-    )
-    .await
-    .ok()?
-    {
-        return None;
-    }
-    let reply = connection
-        .call_method(
-            Some(element.bus_name()),
-            element.path(),
-            Some(COMPONENT_INTERFACE),
-            "GetExtents",
-            &(SCREEN_COORDINATES,),
-        )
+    read_extents_async(connection, element, SCREEN_COORDINATES)
         .await
-        .ok()?;
-    let (x, y, width, height) = reply.body().deserialize::<(i32, i32, i32, i32)>().ok()?;
-    Some(Extents {
-        x,
-        y,
-        width,
-        height,
-    })
+        .ok()
+        .flatten()
 }
 
 pub(crate) fn live_extents(
@@ -200,34 +144,6 @@ async fn read_one(connection: &Connection, element: &AtspiElement) -> Result<Lig
         name,
         extents,
         showing: bits.is_some_and(|bits| bits.has(SHOWING)),
-        visible: bits.is_some_and(|bits| bits.has(VISIBLE)),
-        children: children
-            .into_iter()
-            .map(|(bus, path)| AtspiElement::new(bus, path, element.pid()))
-            .collect(),
-    })
-}
-
-async fn read_structure_one(
-    connection: &Connection,
-    element: &AtspiElement,
-) -> Result<Light, AdapterError> {
-    let (children, role) = join(
-        list_children(connection, element),
-        role_of(connection, element),
-    )
-    .await;
-    let children = children.map_err(missing_when_dead)?;
-    let role = role?.ok_or_else(|| {
-        AdapterError::new(ErrorCode::ElementNotFound, "The shell node did not answer")
-    })?;
-    Ok(Light {
-        element: element.address(),
-        role,
-        name: String::new(),
-        extents: None,
-        showing: false,
-        visible: false,
         children: children
             .into_iter()
             .map(|(bus, path)| AtspiElement::new(bus, path, element.pid()))
@@ -254,24 +170,15 @@ impl Nodes for LiveNodes {
         within(self.deadline, read_one(&self.connection, element))
     }
 
-    fn read_structure(&self, element: &AtspiElement) -> Result<Light, AdapterError> {
-        within(self.deadline, read_structure_one(&self.connection, element))
-    }
-
-    fn read_level(
-        &self,
-        elements: &[AtspiElement],
-        detail: Detail,
-    ) -> Vec<Result<Light, AdapterError>> {
+    fn read_level(&self, elements: &[AtspiElement]) -> Vec<Result<Light, AdapterError>> {
         let mut reads = Vec::with_capacity(elements.len());
         for chunk in elements.chunks(LEVEL_IN_FLIGHT) {
             let chunk_reads = within(self.deadline, async {
-                Ok(join_all(chunk.iter().map(|element| async move {
-                    match detail {
-                        Detail::Structure => read_structure_one(&self.connection, element).await,
-                        Detail::Full => read_one(&self.connection, element).await,
-                    }
-                }))
+                Ok(join_all(
+                    chunk
+                        .iter()
+                        .map(|element| read_one(&self.connection, element)),
+                )
                 .await)
             });
             match chunk_reads {

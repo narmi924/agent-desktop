@@ -22,7 +22,7 @@ fn permission_report_is_collected_only_for_permission_consumers() {
     let status = Commands::Status;
     let list_displays = Commands::ListDisplays;
     let batch = Commands::Batch(crate::cli_args::batch::BatchArgs {
-        commands_json: "[]".into(),
+        commands_json: r#"[{"command":"status","args":{}}]"#.into(),
         stop_on_error: false,
         timeout_ms: 1,
     });
@@ -96,29 +96,15 @@ fn accessibility_denial_is_preflighted_for_ax_commands() {
 
 #[test]
 fn invalid_ref_args_are_rejected_before_permission_preflight() {
-    let report = PermissionReport {
-        accessibility: PermissionState::Denied {
-            suggestion: "grant accessibility".into(),
-        },
-        screen_recording: PermissionState::Granted,
-        automation: PermissionState::NotRequired,
-    };
     let command = click("bad-ref");
 
-    let err = preflight(&command, &report).expect_err("invalid ref fails first");
+    let err = validate_args(&command).expect_err("invalid ref fails first");
 
     assert_eq!(err.code(), "INVALID_ARGS");
 }
 
 #[test]
 fn invalid_snapshot_root_is_rejected_before_permission_preflight() {
-    let report = PermissionReport {
-        accessibility: PermissionState::Denied {
-            suggestion: "grant accessibility".into(),
-        },
-        screen_recording: PermissionState::Granted,
-        automation: PermissionState::NotRequired,
-    };
     let command = Commands::Snapshot(SnapshotArgs {
         scope: WindowScope {
             app: None,
@@ -138,20 +124,13 @@ fn invalid_snapshot_root_is_rejected_before_permission_preflight() {
         since: None,
     });
 
-    let err = preflight(&command, &report).expect_err("invalid root fails first");
+    let err = validate_args(&command).expect_err("invalid root fails first");
 
     assert_eq!(err.code(), "INVALID_ARGS");
 }
 
 #[test]
 fn notification_identity_is_required_before_permission_preflight() {
-    let report = PermissionReport {
-        accessibility: PermissionState::Denied {
-            suggestion: "grant accessibility".into(),
-        },
-        screen_recording: PermissionState::Granted,
-        automation: PermissionState::NotRequired,
-    };
     let command =
         Commands::NotificationAction(crate::cli_args::notifications::NotificationActionCliArgs {
             index: 1,
@@ -160,20 +139,13 @@ fn notification_identity_is_required_before_permission_preflight() {
             expected_title: None,
         });
 
-    let error = preflight(&command, &report).unwrap_err();
+    let error = validate_args(&command).unwrap_err();
 
     assert_eq!(error.code(), "INVALID_ARGS");
 }
 
 #[test]
 fn dismiss_notification_identity_is_required_before_permission_preflight() {
-    let report = PermissionReport {
-        accessibility: PermissionState::Denied {
-            suggestion: "grant accessibility".into(),
-        },
-        screen_recording: PermissionState::Granted,
-        automation: PermissionState::NotRequired,
-    };
     for (expected_app, expected_title) in [(None, None), (Some(String::new()), None)] {
         let command = Commands::DismissNotification(
             crate::cli_args::notifications::DismissNotificationCliArgs {
@@ -184,7 +156,7 @@ fn dismiss_notification_identity_is_required_before_permission_preflight() {
             },
         );
 
-        let error = preflight(&command, &report).expect_err("identity fails before permission");
+        let error = validate_args(&command).expect_err("identity fails before permission");
 
         assert_eq!(error.code(), "INVALID_ARGS");
         assert!(error.to_string().contains("--expected-app"));
@@ -223,97 +195,146 @@ fn a_multi_agent_desktop_action_needs_an_agent_id_on_every_platform() {
     assert!(!agent_id_missing(&Commands::Status, true, None));
 }
 
-struct LockedScreen(Result<bool, AdapterError>);
+#[path = "input_tests.rs"]
+mod input;
 
-impl agent_desktop_core::ObservationOps for LockedScreen {}
-impl agent_desktop_core::ActionOps for LockedScreen {}
-impl agent_desktop_core::SystemOps for LockedScreen {}
-
-impl agent_desktop_core::InputOps for LockedScreen {
-    fn input_locked(&self) -> Result<bool, AdapterError> {
-        self.0.clone()
+fn denied_report() -> PermissionReport {
+    PermissionReport {
+        accessibility: PermissionState::Denied {
+            suggestion: "denied".into(),
+        },
+        screen_recording: PermissionState::Granted,
+        automation: PermissionState::NotRequired,
     }
 }
 
-#[test]
-fn a_headed_change_is_refused_while_the_screen_is_locked_and_nothing_else_is() {
-    let locked = LockedScreen(Ok(true));
-    let err = refuse_input_while_locked(&click(VALID_REF_ID), true, &locked).unwrap_err();
-    let AppError::Adapter(err) = err else {
-        panic!("expected an adapter error");
-    };
-    assert_eq!(err.code, ErrorCode::PolicyDenied);
-    assert!(err.message.contains("locked"));
-    assert!(refuse_input_while_locked(&click(VALID_REF_ID), false, &locked).is_ok());
-    assert!(refuse_input_while_locked(&Commands::Status, true, &locked).is_ok());
-    assert!(
-        refuse_input_while_locked(&click(VALID_REF_ID), true, &LockedScreen(Ok(false))).is_ok()
-    );
-    let unknown = LockedScreen(Err(AdapterError::not_supported("lock state")));
-    assert!(refuse_input_while_locked(&click(VALID_REF_ID), true, &unknown).is_ok());
+fn cli_wait(arguments: &[&str]) -> Commands {
+    use clap::Parser;
+    let mut argv = vec!["agent-desktop", "wait"];
+    argv.extend_from_slice(arguments);
+    crate::cli::Cli::try_parse_from(argv)
+        .expect("wait parses")
+        .command
+        .expect("subcommand is present")
 }
 
-fn mouse_click(args: serde_json::Value) -> Commands {
-    Commands::MouseClick(serde_json::from_value(args).unwrap())
+fn batch_wait(args: serde_json::Value) -> Commands {
+    crate::batch::parse_command(agent_desktop_core::commands::batch::BatchCommand {
+        command: "wait".into(),
+        session: None,
+        args,
+    })
+    .expect("batch wait parses")
 }
 
 #[test]
-fn a_posted_click_needs_a_captured_image_and_no_held_keys_also_from_a_batch() {
-    let report = PermissionReport::default();
-    let posted = |extra: serde_json::Value| {
-        let mut args = serde_json::json!({ "xy": "5,6", "post": true, "frame": "shot.png" });
-        args.as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
-        mouse_click(args)
-    };
-    assert!(preflight(&posted(serde_json::json!({})), &report).is_ok());
-    for refused in [
-        serde_json::json!({ "frame": null }),
-        serde_json::json!({ "modifiers": ["shift"] }),
-        serde_json::json!({ "hold_ms": 500 }),
-        serde_json::json!({ "page_refs": ["@s1:e1", "@s1:e2"] }),
+fn a_duration_wait_needs_no_permission_report_and_no_accessibility() {
+    let command = cli_wait(&["50"]);
+    assert_eq!(policy_for(&command), PermissionNeed::None);
+    assert!(!requires_permission_report(&command));
+    assert!(preflight(&command, &denied_report()).is_ok());
+}
+
+#[test]
+fn every_other_wait_still_needs_accessibility() {
+    for arguments in [
+        &["--text", "hi"][..],
+        &["--window", "Doc"],
+        &["--menu"],
+        &["--notification"],
+        &["--event", "window-opened"],
+        &["--element", VALID_REF_ID],
     ] {
-        let err = preflight(&posted(refused.clone()), &report).unwrap_err();
-        assert_eq!(err.code(), "INVALID_ARGS", "{refused}");
+        let command = cli_wait(arguments);
+        assert_eq!(
+            policy_for(&command),
+            PermissionNeed::Accessibility,
+            "{arguments:?}"
+        );
+        assert!(requires_permission_report(&command), "{arguments:?}");
     }
-    let unposted = mouse_click(serde_json::json!({ "xy": "5,6", "modifiers": ["shift"] }));
-    assert!(preflight(&unposted, &report).is_ok());
 }
 
 #[test]
-fn a_posted_click_is_a_background_action_that_the_locked_screen_does_not_stop() {
-    let locked = LockedScreen(Ok(true));
-    let posted = mouse_click(serde_json::json!({ "xy": "5,6", "post": true, "frame": "shot.png" }));
-    assert!(refuse_input_while_locked(&posted, false, &locked).is_ok());
-    assert!(
-        refuse_input_while_locked(&posted, true, &locked).is_err(),
-        "with --headed it is held to the rule for every headed change"
-    );
-}
-
-fn type_command(args: serde_json::Value) -> Commands {
-    Commands::Type(serde_json::from_value(args).unwrap())
+fn batch_wait_policy_matches_the_direct_command() {
+    let pairs = [
+        (cli_wait(&["50"]), serde_json::json!({ "ms": 50 })),
+        (
+            cli_wait(&["--text", "hi"]),
+            serde_json::json!({ "text": "hi" }),
+        ),
+        (
+            cli_wait(&["50", "--action", "type"]),
+            serde_json::json!({ "ms": 50, "action": "type" }),
+        ),
+    ];
+    for (direct, batched) in pairs {
+        let batched = batch_wait(batched);
+        assert_eq!(policy_for(&direct), policy_for(&batched));
+        assert_eq!(
+            preflight(&direct, &denied_report()).is_ok(),
+            preflight(&batched, &denied_report()).is_ok()
+        );
+    }
 }
 
 #[test]
-fn posted_text_needs_a_window_and_nothing_that_paces_or_places_it_also_from_a_batch() {
-    let report = PermissionReport::default();
-    let posted = |extra: serde_json::Value| {
-        let mut args = serde_json::json!({ "window_id": "w-1", "text": "你好", "post": true });
-        args.as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
-        type_command(args)
-    };
-    assert!(preflight(&posted(serde_json::json!({})), &report).is_ok());
-    for refused in [
-        serde_json::json!({ "window_id": null, "ref_id": VALID_REF_ID }),
-        serde_json::json!({ "interval_ms": 20 }),
-        serde_json::json!({ "at": "end" }),
-        serde_json::json!({ "entry_mode": "multiline" }),
+fn a_mixed_up_wait_is_invalid_args_even_when_permission_is_denied() {
+    for arguments in [
+        &["50", "--action", "type"][..],
+        &["50", "--app", "Finder"],
+        &["50", "--timeout", "100"],
+        &["--count", "2"],
+        &["--surface", "sheet", "--menu"],
     ] {
-        let err = preflight(&posted(refused.clone()), &report).unwrap_err();
-        assert_eq!(err.code(), "INVALID_ARGS", "{refused}");
+        let command = cli_wait(arguments);
+        let error = validate_args(&command).expect_err("mode is refused before any report");
+        assert_eq!(error.code(), "INVALID_ARGS", "{arguments:?}");
+        assert_eq!(
+            policy_for(&command),
+            PermissionNeed::Accessibility,
+            "{arguments:?}"
+        );
     }
+}
+
+#[test]
+fn a_mixed_up_wait_is_refused_before_the_permission_report_is_read() {
+    let command = cli_wait(&["--count", "2"]);
+    let error = admit(&command, || panic!("the report must not be read")).unwrap_err();
+    assert_eq!(error.code(), "INVALID_ARGS");
+}
+
+#[test]
+fn a_bad_batch_entry_is_refused_before_the_permission_report_is_read() {
+    let command = Commands::Batch(crate::cli_args::batch::BatchArgs {
+        commands_json: concat!(
+            r#"[{"command":"wait","args":{"ms":50,"app":"X"}},"#,
+            r#"{"command":"snapshot","args":{}}]"#
+        )
+        .into(),
+        stop_on_error: false,
+        timeout_ms: 1,
+    });
+
+    let error = admit(&command, || panic!("the report must not be read")).unwrap_err();
+
+    assert_eq!(error.code(), "INVALID_ARGS");
+}
+
+#[test]
+fn a_batch_asks_for_a_permission_report_only_when_an_entry_reads_one() {
+    let needs = |json: &str| {
+        requires_permission_report(&Commands::Batch(crate::cli_args::batch::BatchArgs {
+            commands_json: json.into(),
+            stop_on_error: false,
+            timeout_ms: 1,
+        }))
+    };
+    let sleeps = r#"[{"command":"wait","args":{"ms":50}},{"command":"wait","args":{"ms":5}}]"#;
+    let reads = r#"[{"command":"wait","args":{"ms":50}},{"command":"wait","args":{"text":"hi"}}]"#;
+    assert!(!needs(sleeps));
+    assert!(needs(reads));
+    assert!(needs(r#"[{"command":"status","args":{}}]"#));
+    assert!(needs("not json"));
 }

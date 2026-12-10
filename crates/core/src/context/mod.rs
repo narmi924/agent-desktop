@@ -225,6 +225,7 @@ impl CommandContext {
                 human: self.options.human,
                 ..Default::default()
             },
+            typing_mode: crate::actions::TypingMode::default(),
         }
     }
 

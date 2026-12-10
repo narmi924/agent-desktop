@@ -27,8 +27,8 @@ pub(super) fn launch(
 ) -> Result<Value, AppError> {
     launch_command::execute(
         launch_command::LaunchArgs {
-            app: args.app.clone(),
             options: build_launch_options(&args)?,
+            app: args.target.required("launch")?,
         },
         adapter,
         context.physical_input_policy(),
@@ -42,7 +42,8 @@ pub(super) fn close_app(
 ) -> Result<Value, AppError> {
     close_app_command::execute(
         close_app_command::CloseAppArgs {
-            app: args.app,
+            app: args.target.required("close-app")?,
+            window_id: args.window_id,
             force: args.force,
             policy: if context.is_headed() {
                 agent_desktop_core::InteractionPolicy::headed()
@@ -86,7 +87,10 @@ pub(super) fn list_surfaces(
     adapter: &dyn PlatformAdapter,
 ) -> Result<Value, AppError> {
     list_surfaces_command::execute(
-        list_surfaces_command::ListSurfacesArgs { app: args.app },
+        list_surfaces_command::ListSurfacesArgs {
+            app: args.app,
+            window_id: args.window_id,
+        },
         adapter,
     )
 }
@@ -162,8 +166,8 @@ pub(super) fn minimize(
 ) -> Result<Value, AppError> {
     minimize_command::execute(
         helpers::AppArgs {
-            app: args.scope.app,
-            window_id: args.scope.window_id,
+            app: args.target.name(),
+            window_id: args.window_id,
         },
         adapter,
         context.physical_input_policy(),
@@ -177,8 +181,8 @@ pub(super) fn maximize(
 ) -> Result<Value, AppError> {
     maximize_command::execute(
         helpers::AppArgs {
-            app: args.scope.app,
-            window_id: args.scope.window_id,
+            app: args.target.name(),
+            window_id: args.window_id,
         },
         adapter,
         context.physical_input_policy(),
@@ -192,8 +196,8 @@ pub(super) fn restore(
 ) -> Result<Value, AppError> {
     restore_command::execute(
         helpers::AppArgs {
-            app: args.scope.app,
-            window_id: args.scope.window_id,
+            app: args.target.name(),
+            window_id: args.window_id,
         },
         adapter,
         context.physical_input_policy(),

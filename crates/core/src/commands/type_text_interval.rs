@@ -28,6 +28,7 @@ mod clock;
 mod human;
 mod replace;
 
+pub(crate) use crate::typing::keystroke_units;
 use clock::Clock;
 use human::PersonGuard;
 
@@ -71,6 +72,7 @@ pub(crate) fn execute(
     } else {
         None
     };
+    let mut landed_entry = None;
     for (index, step) in steps.iter().enumerate() {
         let unit = step.unit.as_str();
         let slot = clock.wait();
@@ -98,7 +100,9 @@ pub(crate) fn execute(
         } else {
             Action::TypeText(unit.to_owned())
         };
-        let mut request = context.request_base(action);
+        let mut request = context
+            .request_base(action)
+            .with_typing_mode(crate::actions::TypingMode::FixedIntervalUnit);
         request.delivery.focused_page_typing =
             binding.is_some() || request.delivery.human.is_some();
         let mut landed = None;
@@ -118,9 +122,9 @@ pub(crate) fn execute(
                 request,
                 &in_tab(&per_keystroke, binding.map(|(tab, _)| tab)),
             )
-            .map(|(value, handle)| {
+            .map(|(value, handle, entry)| {
                 last = value;
-                landed = Some(handle);
+                landed = Some((handle, entry));
             }),
         };
         delivered.map_err(|error| partial(error, index))?;
@@ -136,17 +140,14 @@ pub(crate) fn execute(
             clock.interval = delay;
         }
         clock.delivered(slot);
-        if let Some(handle) = landed.filter(|_| index + 1 < steps.len()) {
-            burst = Some(
-                burst_around(
-                    handle,
-                    &args.ref_id,
-                    context,
-                    adapter,
-                    binding.map(|(tab, _)| tab),
-                )
-                .map_err(|error| after_partial_delivery(error, index + 1, steps.len()))?,
-            );
+        if let Some((handle, entry)) = landed {
+            if index + 1 < steps.len() {
+                burst = Some(
+                    burst_around(handle, entry.clone(), adapter, binding.map(|(tab, _)| tab))
+                        .map_err(|error| after_partial_delivery(error, index + 1, steps.len()))?,
+                );
+            }
+            landed_entry = Some(entry);
         }
     }
     if let Some(burst) = &burst {
@@ -172,8 +173,8 @@ pub(crate) fn execute(
     if context.wait_selector().is_none() {
         return Ok(value);
     }
-    let entry = crate::commands::helpers::load_ref_entry(&args.ref_id, context)?;
-    crate::commands::helpers::apply_post_action_wait(value, Some(&entry), adapter, context)
+    let entry = burst.map(|burst| burst.entry).or(landed_entry);
+    crate::commands::helpers::apply_post_action_wait(value, entry.as_ref(), adapter, context)
 }
 
 /// What the field should read once every keystroke has landed, when the first
@@ -207,12 +208,10 @@ fn in_tab(context: &CommandContext, tab: Option<&crate::RefEntry>) -> CommandCon
 
 fn burst_around(
     handle: crate::NativeHandle,
-    ref_id: &str,
-    context: &CommandContext,
+    entry: crate::RefEntry,
     adapter: &dyn PlatformAdapter,
     selected_tab: Option<&crate::RefEntry>,
 ) -> Result<Burst, AppError> {
-    let entry = crate::commands::helpers::load_ref_entry(ref_id, context)?;
     let process = entry
         .process
         .process_instance
@@ -285,40 +284,6 @@ fn confirm_target(
         crate::actionability::StabilityExpectation::permissive(burst.entry.geometry.bounds_hash),
     )?;
     Ok(())
-}
-
-/// Splits text into the units one keystroke produces: a character together
-/// with the combining marks, variation selectors, emoji modifiers and
-/// zero-width-joined characters that render with it, and CR LF as one unit.
-pub(crate) fn keystroke_units(text: &str) -> Vec<String> {
-    let mut units: Vec<String> = Vec::new();
-    let mut joining = false;
-    for character in text.chars() {
-        let attaches = joining
-            || extends_previous(character)
-            || (character == '\n' && units.last().is_some_and(|unit| unit == "\r"));
-        match units.last_mut() {
-            Some(unit) if attaches => unit.push(character),
-            _ => units.push(character.to_string()),
-        }
-        joining = character == '\u{200D}';
-    }
-    units
-}
-
-fn extends_previous(character: char) -> bool {
-    matches!(
-        u32::from(character),
-        0x0300..=0x036F
-            | 0x1AB0..=0x1AFF
-            | 0x1DC0..=0x1DFF
-            | 0x20D0..=0x20FF
-            | 0xFE00..=0xFE0F
-            | 0xFE20..=0xFE2F
-            | 0x200D
-            | 0x1F3FB..=0x1F3FF
-            | 0xE0020..=0xE007F
-    )
 }
 
 fn after_partial_delivery(error: AppError, typed: usize, total: usize) -> AppError {

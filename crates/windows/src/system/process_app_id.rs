@@ -32,7 +32,7 @@ pub(crate) fn window_owners(
 }
 
 pub(crate) fn running_processes() -> Result<Vec<RunningProcess>, AdapterError> {
-    Ok(super::app_ops::process_snapshot()?
+    Ok(super::process_table::process_snapshot()?
         .into_iter()
         .map(|row| {
             let (image, app_id) = imp::describe(row.pid);

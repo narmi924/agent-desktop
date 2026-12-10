@@ -1,54 +1,10 @@
-use super::type_entry::{CaretPlaceArg, PageEntryMode};
+use agent_desktop_core::AppError;
 use clap::Parser;
 use serde::Deserialize;
 
-#[derive(Parser, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ClickArgs {
-    #[command(flatten)]
-    #[serde(flatten)]
-    pub target: super::RefArgs,
-    #[arg(
-        long,
-        value_name = "REF",
-        help = "Require this same-snapshot tab to still be selected (Windows)"
-    )]
-    pub selected_tab: Option<String>,
-}
-
-#[derive(Parser, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PageOptionArgs {
-    /// Choice ref from a full window snapshot
-    pub target: String,
-    /// Selected browser tab ref from that snapshot
-    #[arg(long)]
-    pub selected_tab: String,
-    /// Owning web document ref from that snapshot
-    #[arg(long)]
-    pub document: String,
-    /// Semantic action to perform on the captured choice
-    #[arg(long, value_enum, default_value_t=ChoiceOperation::Click)]
-    #[serde(default)]
-    pub operation: ChoiceOperation,
-    /// Exact option label for select or text for search
-    #[arg(long)]
-    pub value: Option<String>,
-}
-
-#[derive(Debug, Default, Clone, Copy, clap::ValueEnum, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum ChoiceOperation {
-    #[default]
-    Click,
-    Select,
-    Search,
-    Check,
-    Expand,
-    Collapse,
-    ScrollDown,
-    ScrollUp,
-}
+pub(crate) use super::page_choice::{ChoiceOperation, ClickArgs, PageOptionArgs};
+use super::point::parse_xy;
+use super::type_entry::{CaretPlaceArg, PageEntryMode};
 
 fn default_scroll_amount() -> u32 {
     3
@@ -240,7 +196,7 @@ pub(crate) struct ScrollArgs {
 pub(crate) struct PressArgs {
     #[arg(
         value_name = "COMBO",
-        help = "Key combo: return, escape, cmd+c, shift+tab ..."
+        help = "Key combo: return, escape, cmd+c, shift+tab ...; a side modifier is l or r plus a neutral name, such as lcmd rcmd lwin rwin lsuper rsuper lalt ralt lopt ropt lctrl rctrl lshift rshift, and the key may be one (lcmd+rcmd)"
     )]
     pub combo: String,
     #[arg(
@@ -329,9 +285,27 @@ pub(crate) struct MouseMoveArgs {
 pub(crate) struct MouseClickArgs {
     #[arg(
         long,
+        required_unless_present = "window_id",
+        conflicts_with_all = ["window_id", "window_xy"],
         help = "Absolute coordinates as x,y; requires --headed; write a negative value with = (--xy=-100,50)"
     )]
-    pub xy: String,
+    #[serde(default)]
+    pub xy: Option<String>,
+    #[arg(
+        long,
+        requires = "window_xy",
+        conflicts_with_all = ["page_refs", "frame", "hold_ms", "post"],
+        help = "Window id from list-windows; clicks without raising the window or moving the pointer"
+    )]
+    #[serde(default)]
+    pub window_id: Option<String>,
+    #[arg(
+        long,
+        requires = "window_id",
+        help = "Point relative to the window's top-left corner as x,y; used with --window-id"
+    )]
+    #[serde(default)]
+    pub window_xy: Option<String>,
     #[arg(
         long,
         default_value = "left",
@@ -365,6 +339,26 @@ pub(crate) struct MouseClickArgs {
     #[arg(long, requires = "frame", conflicts_with = "modifiers")]
     #[serde(default)]
     pub post: bool,
+}
+
+impl MouseClickArgs {
+    /// The click point and the window it belongs to: absolute `--xy`, or
+    /// `--window-id` with its window-relative `--window-xy`.
+    pub(crate) fn resolved_point(&self) -> Result<(f64, f64, Option<String>), AppError> {
+        match (&self.xy, &self.window_id, &self.window_xy) {
+            (Some(xy), None, None) => {
+                let (x, y) = parse_xy(xy)?;
+                Ok((x, y, None))
+            }
+            (None, Some(window_id), Some(window_xy)) => {
+                let (x, y) = parse_xy(window_xy)?;
+                Ok((x, y, Some(window_id.clone())))
+            }
+            _ => Err(AppError::invalid_input(
+                "mouse-click needs --xy, or --window-id with --window-xy, not a mix",
+            )),
+        }
+    }
 }
 
 #[derive(Parser, Debug, Deserialize)]

@@ -227,7 +227,10 @@ pub fn execute_entry(
         focus_when_unfocused(&args.ref_id, None, adapter, context)?;
         place_caret(&args.ref_id, caret, None, adapter, context)?;
     }
-    let request = context.request_base(Action::TypeText(args.text));
+    let mut request = context.request_base(Action::TypeText(args.text));
+    if args.interval_ms.is_some() {
+        request = request.with_typing_mode(crate::actions::TypingMode::FixedIntervalUnit);
+    }
     execute_ref_action_with_context(
         RefArgs {
             ref_id: args.ref_id,

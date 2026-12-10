@@ -11,31 +11,22 @@
 //! `current_exe()`: an FFI host legitimately runs under another image and must
 //! still be able to reach the renderer it started.
 
+use agent_desktop_core::is_renderer_image_stem;
 use std::path::Path;
-
-/// The file stem of the CLI as a release archive ships it, with or without
-/// `.exe`.
-pub(crate) const IMAGE_STEM: &str = "agent-desktop";
-
-/// Every stem the CLI runs under. The npm package keeps the binary under its
-/// per-architecture name and its launcher runs that file, so an npm install
-/// never runs an image called `agent-desktop`.
-const IMAGE_STEMS: [&str; 3] = [
-    IMAGE_STEM,
-    "agent-desktop-win32-x64",
-    "agent-desktop-win32-arm64",
-];
 
 /// Windows paths are case-insensitive, so `AGENT-DESKTOP.EXE` names the same
 /// image as `agent-desktop.exe` and has to pass the same guards. Only the
 /// final component counts: a build tree whose directories are named after the
-/// project is not itself the project's binary.
+/// project is not itself the project's binary. The accepted names are the
+/// release image and the per-architecture names the npm package ships, and
+/// the only extension that may follow them is `.exe`.
 pub(crate) fn is_agent_desktop_image(path: &Path) -> bool {
-    image_stem(path).is_some_and(|stem| {
-        IMAGE_STEMS
-            .iter()
-            .any(|known| stem.eq_ignore_ascii_case(known))
-    })
+    let Some(name) = path.file_name().and_then(std::ffi::OsStr::to_str) else {
+        return false;
+    };
+    let folded = name.to_ascii_lowercase();
+    let stem = folded.strip_suffix(".exe").unwrap_or(&folded);
+    is_renderer_image_stem(stem, "win32")
 }
 
 /// The stem a refusal names, so a reader is told what was found and not only

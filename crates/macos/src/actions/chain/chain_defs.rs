@@ -3,6 +3,7 @@ use agent_desktop_core::{
     Modifier, MouseButton, StepMechanism,
 };
 
+use crate::actions::ax_perform::MENU_OPEN_LADDER;
 use crate::actions::chain::{
     ChainContext, activate_descendant, chain_disclosure_steps, chain_menu_steps, chain_value_write,
     press_selection,
@@ -15,20 +16,39 @@ const POINTER_EFFECTS: &[Effect] = &[Effect::FocusSteal, Effect::CursorMove];
 const KEYBOARD_EFFECTS: &[Effect] = &[Effect::FocusSteal];
 const UNVERIFIED: DeliveryOutcome = DeliveryOutcome::Delivered(DeliveryObservation::Unverified);
 
+/// What a click targets, decided once before the chain runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClickTarget {
+    Standard,
+    NativeMenu,
+    StatusItem,
+}
+
 type ElementRun = fn(&AXElement, Deadline) -> Result<DeliveryOutcome, AdapterError>;
 
 pub(crate) fn click_rungs<'a>(
     element: &'a AXElement,
     ctx: &ChainContext<'a>,
-    native_menu: bool,
+    target: ClickTarget,
 ) -> Vec<ChainRung<'a>> {
     let deadline = ctx.deadline;
-    if native_menu {
-        return vec![action("AXPress", element, deadline)];
+    if target == ClickTarget::NativeMenu {
+        return MENU_OPEN_LADDER
+            .into_iter()
+            .map(|name| match name {
+                "AXOpen" => open_unless_chosen_by_container(element, deadline),
+                name => action(name, element, deadline),
+            })
+            .collect();
     }
     let context = *ctx;
     vec![
         physical(PHYSICAL_CLICK, POINTER_EFFECTS, move || {
+            if target == ClickTarget::StatusItem {
+                return crate::actions::ax_perform::click_status_item(element, deadline, || {
+                    physical_click(element, &context, MouseButton::Left, 1)
+                });
+            }
             physical_click(element, &context, MouseButton::Left, 1)?;
             Ok(UNVERIFIED)
         }),
@@ -38,7 +58,7 @@ pub(crate) fn click_rungs<'a>(
             element,
             deadline,
         ),
-        action("AXOpen", element, deadline),
+        open_unless_chosen_by_container(element, deadline),
         custom(
             "activate_descendant",
             activate_descendant::activate_descendant,
@@ -150,7 +170,7 @@ pub(crate) fn semantic_click_rungs<'a>(
     let deadline = ctx.deadline;
     vec![
         action("AXPress", element, deadline),
-        action("AXOpen", element, deadline),
+        open_unless_chosen_by_container(element, deadline),
         custom(
             "activate_descendant",
             activate_descendant::activate_descendant,
@@ -243,6 +263,31 @@ fn action<'a>(label: &'static str, element: &'a AXElement, deadline: Deadline) -
     semantic(label, move || {
         prepare(element, deadline)?;
         ax_helpers::perform_observed_action(element, label, deadline)
+    })
+}
+
+/// `AXOpen` is the open meaning of a double click, so a click never sends it
+/// to a member of a selectable collection: a click chooses the member and the
+/// selection rung that follows does it. Only an element that is not such a
+/// member, a button or a link that advertises open, may receive it.
+pub(crate) fn click_may_dispatch_open(member_of_selectable_collection: bool) -> bool {
+    !member_of_selectable_collection
+}
+
+fn open_unless_chosen_by_container<'a>(
+    element: &'a AXElement,
+    deadline: Deadline,
+) -> ChainRung<'a> {
+    semantic("AXOpen", move || {
+        if !click_may_dispatch_open(
+            crate::tree::properties::selectable_member::element_is_selectable_member(
+                element, deadline,
+            ),
+        ) {
+            return Ok(DeliveryOutcome::NotDelivered);
+        }
+        prepare(element, deadline)?;
+        ax_helpers::perform_observed_action(element, "AXOpen", deadline)
     })
 }
 

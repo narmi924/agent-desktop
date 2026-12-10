@@ -25,7 +25,7 @@ fn a_focus_fallback_press_may_take_the_foreground() {
 
 #[test]
 fn every_element_action_passes_through_the_foreground_keeper() {
-    let adapter = include_str!("../adapter.rs");
+    let adapter = include_str!("adapter.rs");
     assert!(adapter.contains("foreground_desk::execute_action_keeping_foreground("));
     assert!(!adapter.contains("dispatch::execute_action_impl("));
 }

@@ -23,6 +23,7 @@ pub(crate) fn press_sequence(
     policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
+    policy.require(Effect::FocusSteal, "keyboard input")?;
     let mut delivery = crate::actions::DeliveryTracker::default();
     let identity = prepare_target(element, policy, deadline, &mut delivery)
         .map_err(|error| delivery.annotate(error))?;
@@ -43,6 +44,7 @@ pub(crate) fn type_text(
     policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
+    policy.require(Effect::FocusSteal, "keyboard input")?;
     crate::input::keyboard::preflight_text(text, deadline)?;
     let mut delivery = crate::actions::DeliveryTracker::default();
     let identity = prepare_target(element, policy, deadline, &mut delivery)
@@ -76,7 +78,7 @@ pub(super) fn owning_process(
     })
 }
 
-fn prepare_target(
+pub(super) fn prepare_target(
     element: &AXElement,
     policy: InteractionPolicy,
     deadline: Deadline,

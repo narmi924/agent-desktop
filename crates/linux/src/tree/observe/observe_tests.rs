@@ -4,7 +4,7 @@ use agent_desktop_core::{
 };
 
 use super::{SettleHost, observe_with, refuse_stopped};
-use crate::system::window::window_id;
+use crate::system::bus::window_id;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::PUSH_BUTTON;
 use crate::tree::walk::walker::walk_levels;
@@ -28,6 +28,7 @@ pub(super) fn observe_plain(
             walker: &mut |element, limits, deadline, _| walker(element, limits, deadline),
             place: &mut |_| Ok(()),
             is_web_process: &|_| Ok(false),
+            reports_view_ids: &|_| false,
             stopped: &|_| false,
             pause: &mut |_| {},
         },
@@ -263,7 +264,7 @@ fn a_request_deeper_than_the_raw_limit_is_rejected_before_any_walk() {
     let id = window_id::encode(":1.7", "/a").expect("encodes");
     let window = window(id);
     let mut bad = request();
-    bad.max_logical_depth = 60;
+    bad.max_logical_depth = agent_desktop_core::ObservationRequest::MAX_RAW_DEPTH + 1;
     let error = observe_plain(ObservationRoot::Window(&window), &bad, |_, _, _| {
         panic!("the walk must not start")
     })
@@ -296,7 +297,7 @@ fn seed_seen_for(element: AtspiElement) -> bool {
     };
     let mut seed = None;
     observe_plain(root, &request(), |_, limits, _| {
-        seed = Some(limits.root_in_web);
+        seed = Some(limits.root.in_web);
         one_node_walk(limits)
     })
     .expect("the element root observes");
@@ -318,7 +319,7 @@ fn a_window_root_never_seeds_the_walk_inside_a_web_document() {
         ObservationRoot::Window(&window),
         &request(),
         |_, limits, _| {
-            seed = Some(limits.root_in_web);
+            seed = Some(limits.root.in_web);
             one_node_walk(limits)
         },
     )
@@ -380,10 +381,11 @@ fn optional_display_completion_runs_after_the_accessibility_walk() {
             },
             place: &mut |_| Ok(()),
             is_web_process: &|_| Ok(false),
+            reports_view_ids: &|_| false,
             stopped: &|_| false,
             pause: &mut |_| {},
         },
-        &mut super::Plain,
+        None,
         || {
             assert!(walked.get(), "optional display reads cannot block the walk");
             None

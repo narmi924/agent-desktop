@@ -61,7 +61,7 @@ pub(crate) fn refuse_live_display(display: &str) {
 
 pub(crate) fn private_display() -> String {
     let dir = std::env::var("AGENT_DESKTOP_PRIVATE_SESSION")
-        .expect("live input tests run only inside scripts/private-session.sh");
+        .expect("live input tests run only inside tests/e2e-linux/session/private-session.sh");
     let current = std::env::var("DISPLAY").unwrap_or_default();
     refuse_live_display(&current);
     let private = match std::env::var(OWN_DISPLAY_ENV) {
@@ -121,6 +121,7 @@ fn dismiss_shell_popup(display: &str) -> Result<(), String> {
             Step::Key { code, down: false },
         ],
         release_origin: None,
+        receiver: None,
     };
     let lease = crate::system::interaction::interaction_lease::acquire(deadline(8_000))
         .map_err(|error| format!("{error:?}"))?;
@@ -168,7 +169,7 @@ fn input_down(device: &str, input: &str) -> bool {
 }
 
 #[test]
-#[ignore = "needs scripts/private-session.sh --wm"]
+#[ignore = "needs tests/e2e-linux/session/private-session.sh --wm"]
 fn live_a_key_left_held_by_a_killed_client_is_released_by_the_next_call() {
     let display = private_display();
     if std::env::var("AD_HOLD_HELPER").is_ok() {
@@ -184,6 +185,7 @@ fn live_a_key_left_held_by_a_killed_client_is_released_by_the_next_call() {
                 Step::Pause(Duration::from_secs(60)),
             ],
             release_origin: None,
+            receiver: None,
         };
         let lease = crate::system::interaction::interaction_lease::acquire(deadline(70_000))
             .expect("lease");
@@ -223,6 +225,7 @@ fn live_a_key_left_held_by_a_killed_client_is_released_by_the_next_call() {
     let nudge = Plan {
         steps: vec![Step::MoveTo { x: 3, y: 3 }],
         release_origin: None,
+        receiver: None,
     };
     let lease =
         crate::system::interaction::interaction_lease::acquire(deadline(8_000)).expect("lease");

@@ -97,14 +97,23 @@ pub trait ObservationOps: Send + Sync {
         Err(AdapterError::not_supported("list_windows"))
     }
 
-    /// Applications installed for the current user, from the system's app
-    /// list, whether or not they run now. `launch_app` accepts each one's
-    /// name or id.
-    fn list_installed_apps(
+    super::observation_more::more_observation_ops!();
+
+    /// The window `id` names. The default lists every window; an adapter that
+    /// can find one window without that scan overrides it.
+    fn window_by_id(
         &self,
-        _deadline: Deadline,
-    ) -> Result<Vec<crate::InstalledApp>, AdapterError> {
-        Err(AdapterError::not_supported("list_installed_apps"))
+        id: &str,
+        deadline: Deadline,
+    ) -> Result<Option<WindowInfo>, AdapterError> {
+        let every_window = WindowFilter {
+            focused_only: false,
+            app: None,
+        };
+        Ok(self
+            .list_windows(&every_window, deadline)?
+            .into_iter()
+            .find(|window| window.id == id))
     }
 
     /// The running applications `query` admits, the one listing of
@@ -221,16 +230,6 @@ pub trait ObservationOps: Send + Sync {
         Err(AdapterError::not_supported("get_text_selection"))
     }
 
-    /// The text selected inside the element, read from the platform's own
-    /// selection when it reports one. `None` means no selection.
-    fn get_selected_text(
-        &self,
-        _handle: &NativeHandle,
-        _deadline: Deadline,
-    ) -> Result<Option<String>, AdapterError> {
-        Err(AdapterError::not_supported("get_selected_text"))
-    }
-
     fn get_live_state(
         &self,
         _handle: &NativeHandle,
@@ -253,6 +252,21 @@ pub trait ObservationOps: Send + Sync {
         _deadline: Deadline,
     ) -> Result<LiveElement, AdapterError> {
         Err(AdapterError::not_supported("get_live_element"))
+    }
+
+    /// The same live element evidence, read without settling the element's
+    /// value. A caller that only gates an action reads role, identity, states,
+    /// bounds and available actions, so it uses this and an unreadable or
+    /// slow value - a document body whose text pattern fails - cannot refuse
+    /// an action the element otherwise supports. `state.value` on the result
+    /// is not read and may be absent. An adapter with no cheaper read answers
+    /// from `get_live_element` unchanged.
+    fn get_live_element_without_value(
+        &self,
+        handle: &NativeHandle,
+        deadline: Deadline,
+    ) -> Result<LiveElement, AdapterError> {
+        self.get_live_element(handle, deadline)
     }
 
     /// Reads the effect witness of `handle`: its own state, the application's
@@ -349,20 +363,29 @@ pub trait ObservationOps: Send + Sync {
         Ok(())
     }
 
-    /// Recognizer languages installed on this machine, the user's preferred
-    /// one first.
-    fn recognition_languages(&self, _deadline: Deadline) -> Result<Vec<String>, AdapterError> {
-        Err(AdapterError::not_supported("text recognition"))
+    /// The `display` and `routes` fields a platform adds to `data.session` in
+    /// `status`. The default adds nothing.
+    fn session_surface(&self, _deadline: crate::Deadline) -> Option<serde_json::Value> {
+        None
     }
 
-    /// Reads `png` once per pass, in pass order. Boxes are in `png`'s pixels.
-    fn recognize_text(
-        &self,
-        _png: &[u8],
-        _passes: &[crate::OcrPass],
-        _deadline: Deadline,
-    ) -> Result<Vec<crate::OcrReading>, AdapterError> {
-        Err(AdapterError::not_supported("text recognition"))
+    /// Whether the interactive session can be observed and driven. `None`
+    /// means the platform has no session state to report.
+    fn session_availability(&self) -> Option<crate::SessionAvailability> {
+        None
+    }
+
+    /// The one place a platform names the real cause of a failure that its
+    /// session state explains, such as a locked screen. Runs only on a failed
+    /// command, so a successful command never pays for the session read.
+    fn explain_failure(&self, error: AdapterError) -> AdapterError {
+        error
+    }
+
+    /// Whether the application owning `pid` is the active application.
+    /// `None` when the platform cannot tell.
+    fn app_is_frontmost(&self, _pid: u32, _deadline: Deadline) -> Option<bool> {
+        None
     }
 }
 

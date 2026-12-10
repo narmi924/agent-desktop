@@ -21,9 +21,7 @@ mod imp {
         NativeHandle,
     };
 
-    use crate::actions::chain::invoke_available;
     use crate::actions::click::click_steps;
-    use crate::actions::click_disclosure::{ClickRoute, route_for as click_route_for};
     use crate::actions::disclosure::disclosure_steps;
     use crate::actions::focus::focus_element;
     use crate::actions::native_button;
@@ -75,14 +73,16 @@ mod imp {
             Action::SetFocus => focus_element(element, &request, deadline),
             Action::ScrollTo => execute_scroll_to(handle, request.policy, lease),
             Action::TypeText(text) => {
-                let steps = type_text_steps(
+                let execution = type_text_steps(
                     element,
                     text,
                     request.policy,
+                    request.typing_mode,
                     deadline,
                     request.focused_page_typing(),
                 )?;
-                Ok(ActionResult::from_execution(&request.action, steps))
+                let result = ActionResult::from_execution(&request.action, execution.steps);
+                execution.typing.apply(result)
             }
             Action::PressKey(combo) => {
                 let steps = press_key_element_steps(element, combo, request.policy, deadline)?;
@@ -224,12 +224,6 @@ mod imp {
         policy: agent_desktop_core::InteractionPolicy,
         deadline: Deadline,
     ) -> Result<ActionResult, AdapterError> {
-        if let ClickRoute::Disclose { want_expanded } =
-            click_route_for(element, invoke_available(element))
-        {
-            let steps = disclosure_steps(element, want_expanded, policy, deadline)?;
-            return Ok(ActionResult::from_execution(&Action::Click, steps));
-        }
         if let Some(button) = native_button::push_button_window(element) {
             if let Some(result) = native_button::click(button, deadline)? {
                 return Ok(result);

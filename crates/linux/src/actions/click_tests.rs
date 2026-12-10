@@ -5,7 +5,7 @@ use agent_desktop_core::{Action, Deadline, DeliveryObservation, DeliverySemantic
 use super::*;
 use crate::adapter::LinuxAdapter;
 use crate::tree::atspi_element;
-use crate::tree::vocabulary::role_numbers::PUSH_BUTTON;
+use crate::tree::vocabulary::role_numbers::{CHECK_BOX, PUSH_BUTTON, SWITCH, TOGGLE_BUTTON};
 
 #[test]
 fn a_delivered_write_is_judged_by_the_observed_change() {
@@ -44,7 +44,9 @@ fn a_refused_write_is_passed_through_and_reads_nothing() {
 #[test]
 fn only_a_toggle_child_with_a_verb_is_the_menu_button_inner() {
     assert!(is_inner_toggle(Some(TOGGLE_BUTTON), true));
-    assert!(!is_inner_toggle(Some(TOGGLE_BUTTON), false));
+    assert!(is_inner_toggle(Some(SWITCH), true));
+    assert!(!is_inner_toggle(Some(SWITCH), false));
+    assert!(!is_inner_toggle(Some(PUSH_BUTTON), true));
     assert!(!is_inner_toggle(Some(PUSH_BUTTON), true));
     assert!(!is_inner_toggle(None, true));
 }
@@ -66,6 +68,7 @@ fn a_node_with_no_action_names_writes_nothing() {
     let handle = AtspiElement::new(":1.1", "/a", 1).into_native_handle();
     let target = Target {
         bus: adapter.bus(),
+        caps: crate::actions::call::test_caps(),
         handle: &handle,
         element: atspi_element(&handle).expect("element"),
         deadline: Deadline::standard().expect("deadline"),
@@ -162,4 +165,30 @@ fn a_click_selects_through_the_parent_only_for_a_table_cell_with_no_action_of_it
         Some(true)
     ));
     assert!(!click_selects_through_parent(None, false, Some(true)));
+}
+
+#[test]
+fn activate_on_a_table_cell_is_the_row_activation_and_never_the_selecting_click() {
+    use crate::tree::vocabulary::role_numbers::{PUSH_BUTTON, TABLE_CELL};
+    let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    assert!(!carries_click_verb(Some(TABLE_CELL), &names(&["activate"])));
+    assert!(!carries_click_verb(
+        Some(TABLE_CELL),
+        &names(&["Activate", "edit"])
+    ));
+    assert!(carries_click_verb(Some(TABLE_CELL), &names(&["click"])));
+    assert!(carries_click_verb(
+        Some(TABLE_CELL),
+        &names(&["activate", "press"])
+    ));
+    assert!(carries_click_verb(Some(PUSH_BUTTON), &names(&["activate"])));
+    assert!(!carries_click_verb(Some(PUSH_BUTTON), &names(&["edit"])));
+}
+
+#[test]
+fn an_indeterminate_check_box_click_keeps_the_plain_click_route() {
+    assert!(verified_click_toggle(Some(CHECK_BOX), Some(false)));
+    assert!(verified_click_toggle(Some(CHECK_BOX), None));
+    assert!(!verified_click_toggle(Some(CHECK_BOX), Some(true)));
+    assert!(!verified_click_toggle(Some(PUSH_BUTTON), None));
 }

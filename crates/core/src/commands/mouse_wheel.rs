@@ -24,13 +24,15 @@ pub fn execute(
             "mouse-wheel coordinates and line deltas must be finite numbers",
         ));
     }
-    let _cursor = crate::cursor_overlay::hold_cursor(context, crate::Deadline::standard()?);
-    let lease = crate::commands::point_resolve::acquire_pointer_lease(adapter, context)?;
     let point = Point {
         x: args.x,
         y: args.y,
     };
     point.validate()?;
+    let deadline = crate::Deadline::standard()?;
+    crate::commands::point_resolve::require_point_on_display(adapter, &point, deadline)?;
+    let _cursor = crate::cursor_overlay::hold_cursor(context, deadline);
+    let lease = crate::commands::point_resolve::acquire_pointer_lease(adapter, context)?;
     let result = crate::cursor_overlay::dispatch_mouse_event_with_cursor(
         adapter,
         context,

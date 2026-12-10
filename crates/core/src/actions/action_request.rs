@@ -2,6 +2,7 @@ use crate::Point;
 use crate::actions::action::Action;
 use crate::actions::action_delivery::ActionDelivery;
 use crate::actions::interaction_policy::InteractionPolicy;
+use crate::actions::typing_mode::TypingMode;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -16,6 +17,8 @@ pub struct ActionRequest {
     pub(crate) expected_process: Option<crate::ProcessIdentity>,
     #[serde(skip)]
     pub(crate) delivery: ActionDelivery,
+    #[serde(skip)]
+    pub typing_mode: TypingMode,
 }
 
 impl ActionRequest {
@@ -32,6 +35,7 @@ impl ActionRequest {
             verified_point: None,
             expected_process: None,
             delivery: ActionDelivery::default(),
+            typing_mode: TypingMode::default(),
         }
     }
 
@@ -43,6 +47,7 @@ impl ActionRequest {
             verified_point: None,
             expected_process: None,
             delivery: ActionDelivery::default(),
+            typing_mode: TypingMode::default(),
         }
     }
 
@@ -54,7 +59,13 @@ impl ActionRequest {
             verified_point: None,
             expected_process: None,
             delivery: ActionDelivery::default(),
+            typing_mode: TypingMode::default(),
         }
+    }
+
+    pub fn with_typing_mode(mut self, typing_mode: TypingMode) -> Self {
+        self.typing_mode = typing_mode;
+        self
     }
 
     pub fn with_timeout_ms(mut self, timeout_ms: Option<u64>) -> Self {

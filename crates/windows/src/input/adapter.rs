@@ -1,6 +1,6 @@
 use agent_desktop_core::{
     AdapterError, ClipboardContent, ClipboardFormat, Deadline, DragParams, InputOps,
-    InteractionLease, KeyCombo, MouseEvent, OperationReport,
+    InteractionLease, InteractionPolicy, KeyCombo, MouseEvent, OperationReport,
 };
 
 use crate::adapter::WindowsAdapter;
@@ -14,6 +14,16 @@ impl InputOps for WindowsAdapter {
         let report = OperationReport::pointer_dispatched(&event, false);
         crate::input::mouse::synthesize_mouse(event, lease.deadline())?;
         Ok(report)
+    }
+
+    fn mouse_click_for_window(
+        &self,
+        window_id: &str,
+        event: MouseEvent,
+        policy: InteractionPolicy,
+        lease: &InteractionLease,
+    ) -> Result<OperationReport, AdapterError> {
+        crate::actions::window_click::click_window(window_id, event, policy, lease.deadline())
     }
 
     fn restore_agent_pointer(&self) -> Result<bool, AdapterError> {

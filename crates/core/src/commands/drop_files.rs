@@ -63,7 +63,8 @@ fn ref_place(
     context: &CommandContext,
     deadline: crate::Deadline,
 ) -> Result<(String, Point), AppError> {
-    let (entry, handle) = super::helpers::resolve_ref_with_context(ref_id, adapter, context)?;
+    let (entry, handle) =
+        super::helpers::resolve_ref_with_deadline(ref_id, adapter, context, deadline)?;
     let window = entry.source.source_window_id.ok_or_else(|| {
         AppError::invalid_input(format!(
             "{ref_id} was not captured from a window; take a window snapshot and use its ref"

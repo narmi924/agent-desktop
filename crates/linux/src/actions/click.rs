@@ -6,21 +6,24 @@ use agent_desktop_core::{
 };
 use serde_json::json;
 
-use super::action_call::{do_action, resolve_verb};
-use super::context::Target;
+use super::call::Target;
+use super::call::{do_action_at, resolve_verb};
+use super::select::container_target;
+use super::select::select_route::pointer_required_for;
 use super::toggle_state::toggle_reporting;
 use super::write::mutation::WriteReply;
-use crate::actions::chain::run_semantic_chain;
+use crate::actions::call::run_semantic_chain;
 use crate::system::within;
-use crate::tree::capabilities::action_names::{click_verbs, toggle_verbs, verbs_for};
+use crate::tree::capabilities::action_names::{
+    checked_click_verbs, click_verbs, toggle_verbs, unproven_toggle_route, verbs_for,
+};
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
-use crate::tree::capabilities::capability_rules::carries_checked;
-use crate::tree::vocabulary::role_numbers::{TABLE_CELL, TOGGLE_BUTTON};
-use crate::tree::vocabulary::state_bits::{HAS_POPUP, SELECTABLE};
-use crate::tree::{AtspiElement, atspi_element, element::ancestry, list_children};
+use crate::tree::vocabulary::role_numbers::TABLE_CELL;
+use crate::tree::vocabulary::role_numbers::carries_checked;
+use crate::tree::vocabulary::states::{HAS_POPUP, INDETERMINATE, SELECTABLE};
+use crate::tree::{AtspiElement, element::ancestry, list_children};
 
 pub(super) const POLL_STEP: Duration = Duration::from_millis(50);
-pub(super) const POPUP_STEP: Duration = Duration::from_millis(50);
 pub(super) const POPUP_SETTLE: Duration = Duration::from_millis(1500);
 const CLICK_SETTLE: Duration = Duration::from_millis(300);
 const INNER_TOGGLE_SCAN: usize = 4;
@@ -66,10 +69,26 @@ pub(super) fn invoke_verb(
     names: &[String],
     verbs: &[&str],
 ) -> Result<WriteReply, AdapterError> {
-    if resolve_verb(names, verbs).is_none() {
-        return Err(no_semantic_verb(action));
+    let index = resolve_verb(names, verbs).ok_or_else(|| no_semantic_verb(action))?;
+    do_action_at(target, index)
+}
+
+pub(super) fn invoke_through(
+    target: &Target<'_>,
+    inner: Option<&NativeHandle>,
+    action: &Action,
+    names: &[String],
+    verbs: &[&str],
+) -> Result<WriteReply, AdapterError> {
+    match inner {
+        Some(inner) => {
+            let child = container_target(target, inner)?;
+            let child_view = child.view()?;
+            let child_names = names_of(&child_view)?;
+            invoke_verb(&child, action, child_names, verbs)
+        }
+        None => invoke_verb(target, action, names, verbs),
     }
-    do_action(target, names, verbs)
 }
 
 pub(super) fn deliver(
@@ -96,29 +115,14 @@ pub(super) fn run_single_rung(
     run_semantic_chain(action, &mut rungs, deadline, SUGGESTION)
 }
 
-pub(super) struct Inner {
-    handle: NativeHandle,
-}
-
-impl Inner {
-    pub(super) fn target<'a>(&'a self, parent: &Target<'a>) -> Result<Target<'a>, AdapterError> {
-        Ok(Target {
-            bus: parent.bus,
-            handle: &self.handle,
-            element: atspi_element(&self.handle)?,
-            deadline: parent.deadline,
-        })
-    }
-}
-
 fn is_inner_toggle(role: Option<u32>, has_verb: bool) -> bool {
-    role == Some(TOGGLE_BUTTON) && has_verb
+    role.is_some_and(carries_checked) && has_verb
 }
 
 pub(super) fn popup_inner(
     target: &Target<'_>,
     verbs: &[&str],
-) -> Result<Option<Inner>, AdapterError> {
+) -> Result<Option<NativeHandle>, AdapterError> {
     let connection = target.bus.get(target.deadline)?;
     let element = target.element;
     let children = within(target.deadline, async {
@@ -135,7 +139,7 @@ pub(super) fn popup_inner(
             .action_names()
             .is_some_and(|names| resolve_verb(names, verbs).is_some());
         if is_inner_toggle(view.role(), has_verb) {
-            return Ok(Some(Inner { handle }));
+            return Ok(Some(handle));
         }
     }
     Ok(None)
@@ -147,6 +151,13 @@ pub(super) fn opens_popup(view: &NodeView) -> bool {
 
 fn toggles_in_place(role: Option<u32>, names: &[String]) -> bool {
     role.is_some_and(carries_checked) && resolve_verb(names, toggle_verbs(None)).is_some()
+}
+
+/// Whether a checked-role click goes through the verified toggle. An
+/// indeterminate control has no known checked state to read back, so its click
+/// keeps the plain click route instead of failing on the state read.
+fn verified_click_toggle(role: Option<u32>, indeterminate: Option<bool>) -> bool {
+    role.is_some_and(carries_checked) && indeterminate != Some(true)
 }
 
 /// Whether a click on a node ends as a selection by its parent: the last
@@ -161,7 +172,41 @@ fn click_selects_through_parent(
     role == Some(TABLE_CELL) && selectable == Some(true) && !own_verb
 }
 
-fn activate(target: &Target<'_>, action: &Action) -> Result<ActionResult, AdapterError> {
+/// Whether a node carries a click verb that means a click. `activate` on a
+/// table cell is the row activation (the double click or Enter), never the
+/// selecting click, so for a table cell it does not count.
+fn carries_click_verb(role: Option<u32>, names: &[String]) -> bool {
+    let verbs = click_verbs(role);
+    if role == Some(TABLE_CELL) {
+        let clicking: Vec<&str> = verbs
+            .iter()
+            .copied()
+            .filter(|verb| *verb != "activate")
+            .collect();
+        return resolve_verb(names, &clicking).is_some();
+    }
+    resolve_verb(names, verbs).is_some()
+}
+
+/// Whether a click reaches a route `activate` accepts for this node: its own
+/// click verb, its toggle-in-place write, or the selecting click its parent
+/// takes for a table cell. A window click uses the same predicate so it never
+/// skips a toggle or a selectable cell that `click <ref>` handles.
+pub(crate) fn can_click_view(view: &NodeView) -> bool {
+    let Some(names) = view.action_names() else {
+        return false;
+    };
+    let role = view.role();
+    resolve_verb(names, click_verbs(role)).is_some()
+        || toggles_in_place(role, names)
+        || click_selects_through_parent(
+            role,
+            carries_click_verb(role, names),
+            view.state(SELECTABLE),
+        )
+}
+
+pub(crate) fn activate(target: &Target<'_>, action: &Action) -> Result<ActionResult, AdapterError> {
     let view = target.view()?;
     if matches!(action, Action::Click)
         && let Some(result) = super::native_menu::try_click(target, &view)?
@@ -184,41 +229,60 @@ fn activate(target: &Target<'_>, action: &Action) -> Result<ActionResult, Adapte
     {
         return Err(no_semantic_verb(action));
     }
+    if matches!(action, Action::Click)
+        && unproven_toggle_route(view.role(), names, || {
+            crate::tree::live_read::live_offscreen::toolkit_of(
+                target.bus,
+                target.element,
+                target.deadline,
+            )
+        })
+    {
+        return Err(pointer_required_for(
+            "Only a pointer click changes this element, which the interaction policy does not allow",
+            agent_desktop_core::headed_mode_suggestion("moves the pointer to click the element"),
+        ));
+    }
     let verbs = match action {
         Action::Click => click_verbs(view.role()),
         _ => verbs_for(action),
     };
-    let (budget, step) = if opens_popup(&view) {
-        (POPUP_SETTLE, POPUP_STEP)
+    let container = matches!(action, Action::Click) && view.is_toggle_container();
+    let (budget, step) = if opens_popup(&view) || container {
+        (POPUP_SETTLE, POLL_STEP)
     } else {
         (CLICK_SETTLE, POLL_STEP)
     };
     let before = matches!(action, Action::RightClick).then(|| view.observation());
     let own_verb = resolve_verb(names, verbs).is_some();
-    if matches!(action, Action::Click) && !own_verb && toggles_in_place(view.role(), names) {
-        return toggle_reporting(target, None, true);
-    }
     if matches!(action, Action::Click)
-        && click_selects_through_parent(view.role(), own_verb, view.state(SELECTABLE))
-        && let Some(result) = super::select::select_parent::select_by_parent(target, &view)?
+        && verified_click_toggle(view.role(), view.state(INDETERMINATE))
     {
-        return Ok(result);
+        let verbs = checked_click_verbs(view.role(), names, || {
+            crate::tree::live_read::live_offscreen::toolkit_of(
+                target.bus,
+                target.element,
+                target.deadline,
+            )
+        });
+        return toggle_reporting(target, None, true, verbs);
     }
-    let inner = if own_verb || !opens_popup(&view) {
+    let click_verb = matches!(action, Action::Click) && carries_click_verb(view.role(), names);
+    if click_selects_through_parent(view.role(), click_verb, view.state(SELECTABLE))
+        && matches!(action, Action::Click)
+    {
+        return match super::select::select_verb::select_by_parent(target, &view)? {
+            Some(result) => Ok(result),
+            None => Err(no_semantic_verb(action)),
+        };
+    }
+    let inner = if own_verb || !(opens_popup(&view) || container) {
         None
     } else {
         popup_inner(target, verbs)?
     };
     let run = || {
-        let reply = match &inner {
-            Some(inner) => {
-                let child = inner.target(target)?;
-                let child_view = child.view()?;
-                let child_names = names_of(&child_view)?;
-                invoke_verb(&child, action, child_names, verbs)
-            }
-            None => invoke_verb(target, action, names, verbs),
-        };
+        let reply = invoke_through(target, inner.as_ref(), action, names, verbs);
         deliver(reply, || {
             before.as_ref().and_then(|before| {
                 target.deadline.poll_until(
@@ -242,14 +306,6 @@ fn activate(target: &Target<'_>, action: &Action) -> Result<ActionResult, Adapte
     } else {
         run_single_rung(action, target.deadline, run)
     }
-}
-
-pub(crate) fn click(target: &Target<'_>) -> Result<ActionResult, AdapterError> {
-    activate(target, &Action::Click)
-}
-
-pub(crate) fn right_click(target: &Target<'_>) -> Result<ActionResult, AdapterError> {
-    activate(target, &Action::RightClick)
 }
 
 #[cfg(test)]

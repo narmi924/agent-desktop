@@ -174,7 +174,7 @@ pub(super) fn mouse_click(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
-    let (x, y) = parse_xy(&args.xy)?;
+    let (x, y, window_id) = args.resolved_point()?;
     if let Some(image) = &args.frame {
         let target = frame_pointer::FramePointer { image, x, y };
         let event = MouseEvent {
@@ -209,6 +209,7 @@ pub(super) fn mouse_click(
             count: args.count,
             modifiers: parse_modifiers(&args.modifiers)?,
             hold_ms: args.hold_ms,
+            window_id,
         },
         adapter,
         context,

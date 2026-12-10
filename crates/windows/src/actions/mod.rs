@@ -1,14 +1,19 @@
+pub(crate) mod adapter;
 pub(crate) mod chain;
 pub(crate) mod click;
 pub(crate) mod click_container;
 pub(crate) mod click_disclosure;
 pub(crate) mod disclosure;
 pub(crate) mod dispatch;
+#[cfg(target_os = "windows")]
+pub(crate) mod echo_typing;
+pub(crate) mod edit_replace;
 pub(crate) mod envelope_parity;
 pub(crate) mod focus;
 pub(crate) mod foreground_desk;
 pub(crate) mod foreground_keep;
 pub(crate) mod input_envelope_parity;
+pub(crate) mod invoke_dispatch;
 pub(crate) mod mutation;
 #[cfg(target_os = "windows")]
 pub(crate) mod native_button;
@@ -30,3 +35,4 @@ pub(crate) mod select_search;
 pub(crate) mod select_tab;
 pub(crate) mod toggle_state;
 pub(crate) mod value_write;
+pub(crate) mod window_click;

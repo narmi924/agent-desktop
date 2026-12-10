@@ -48,6 +48,7 @@ pub fn execute_with_timeout(
         verified_point: None,
         expected_process: None,
         delivery: Default::default(),
+        typing_mode: crate::actions::TypingMode::default(),
     };
     execute_ref_action_with_context(
         RefArgs {

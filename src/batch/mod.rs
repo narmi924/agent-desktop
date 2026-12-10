@@ -12,12 +12,14 @@ use crate::{
         batch::BatchArgs,
         session::{SessionAction, SessionArgs, SessionEndArgs, SessionGcArgs, SessionStartArgs},
         skills::{SkillsAction, SkillsArgs, SkillsGetArgs},
+        system::{CloseAppArgs, LaunchArgs},
         trace::{TraceAction, TraceArgs, TraceExportArgs, TraceShowArgs},
     },
 };
 
 mod bounded_json;
 mod execution;
+mod more;
 mod preparation;
 mod result_entry;
 
@@ -30,8 +32,40 @@ mod baseline_tests;
 mod open_system_surface_parity_tests;
 
 #[cfg(test)]
+#[path = "wait_preflight_tests.rs"]
+mod wait_preflight_tests;
+
+#[cfg(test)]
 #[path = "sandbox_tests.rs"]
 mod sandbox_tests;
+
+#[cfg(test)]
+#[path = "mouse_click_preflight_tests.rs"]
+mod mouse_click_preflight_tests;
+
+#[cfg(test)]
+#[path = "window_click_tests.rs"]
+mod window_click_tests;
+
+/// A batch asks the platform for a permission report only when some entry
+/// reads one. Input that does not parse asks for it, so the entry error
+/// still surfaces from the normal preparation path.
+pub(crate) fn any_entry_needs_permission_report(input: &str) -> bool {
+    let Ok(items) = agent_desktop_core::commands::batch::parse_commands(input) else {
+        return true;
+    };
+    items.into_iter().any(|item| {
+        parse_command(item).map_or(true, |command| {
+            crate::command_policy::requires_permission_report(&command)
+        })
+    })
+}
+
+/// Parses every entry and rejects malformed input before any platform state
+/// or permission report is read.
+pub(crate) fn validate_entries(input: &str) -> Result<(), AppError> {
+    preparation::validate_entries(input)
+}
 
 pub(crate) fn execute(
     args: BatchArgs,
@@ -48,11 +82,9 @@ pub(crate) fn parse_command(item: BatchCommand) -> Result<Commands, AppError> {
         "snapshot" => decode(command, item.args).map(Commands::Snapshot),
         "find" => decode(command, item.args).map(Commands::Find),
         "screenshot" => decode(command, item.args).map(Commands::Screenshot),
-        "ocr" => decode(command, item.args).map(Commands::Ocr),
         "get" => decode(command, item.args).map(Commands::Get),
         "is" => decode(command, item.args).map(Commands::Is),
         "click" => decode(command, item.args).map(Commands::Click),
-        "page-option" => decode(command, item.args).map(Commands::PageOption),
         "double-click" => decode(command, item.args).map(Commands::DoubleClick),
         "triple-click" => decode(command, item.args).map(Commands::TripleClick),
         "right-click" => decode(command, item.args).map(Commands::RightClick),
@@ -73,14 +105,19 @@ pub(crate) fn parse_command(item: BatchCommand) -> Result<Commands, AppError> {
         "key-up" => decode(command, item.args).map(Commands::KeyUp),
         "hover" => decode(command, item.args).map(Commands::Hover),
         "drag" => decode(command, item.args).map(Commands::Drag),
-        "drop-files" => decode(command, item.args).map(Commands::DropFiles),
         "mouse-move" => decode(command, item.args).map(Commands::MouseMove),
         "mouse-click" => decode(command, item.args).map(Commands::MouseClick),
         "mouse-down" => decode(command, item.args).map(Commands::MouseDown),
         "mouse-up" => decode(command, item.args).map(Commands::MouseUp),
         "mouse-wheel" => decode(command, item.args).map(Commands::MouseWheel),
-        "launch" => decode(command, item.args).map(Commands::Launch),
-        "close-app" => decode(command, item.args).map(Commands::CloseApp),
+        "launch" => decode::<LaunchArgs>(command, item.args).and_then(|args| {
+            args.target.required(command)?;
+            Ok(Commands::Launch(args))
+        }),
+        "close-app" => decode::<CloseAppArgs>(command, item.args).and_then(|args| {
+            args.target.required(command)?;
+            Ok(Commands::CloseApp(args))
+        }),
         "list-windows" => decode(command, item.args).map(Commands::ListWindows),
         "list-displays" => no_args(command, item.args).map(|()| Commands::ListDisplays),
         "list-apps" => decode(command, item.args).map(Commands::ListApps),
@@ -101,7 +138,6 @@ pub(crate) fn parse_command(item: BatchCommand) -> Result<Commands, AppError> {
         "clipboard-get" => decode(command, item.args).map(Commands::ClipboardGet),
         "clipboard-set" => decode_batch_args(command, item.args, None).map(Commands::ClipboardSet),
         "clipboard-clear" => no_args(command, item.args).map(|()| Commands::ClipboardClear),
-        "restore-cursor" => no_args(command, item.args).map(|()| Commands::RestoreCursor),
         "wait" => decode(command, item.args).map(Commands::Wait),
         "status" => no_args(command, item.args).map(|()| Commands::Status),
         "permissions" => decode(command, item.args).map(Commands::Permissions),
@@ -121,10 +157,7 @@ pub(crate) fn parse_command(item: BatchCommand) -> Result<Commands, AppError> {
             "Batch commands cannot be nested",
             "Flatten nested batches into one top-level batch array",
         )),
-        other => Err(AppError::invalid_input(format!(
-            "Unknown batch command {}",
-            crate::diagnostic::token_label(other)
-        ))),
+        other => more::parse(other, item.args),
     }
 }
 
