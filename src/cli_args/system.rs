@@ -135,6 +135,9 @@ pub(crate) struct ListWindowsArgs {
 pub(crate) struct ListAppsArgs {
     #[arg(long, help = "Filter to application by name")]
     pub app: Option<String>,
+    #[arg(long, help = "List installed apps by the name launch takes (Windows)")]
+    #[serde(default)]
+    pub installed: bool,
     #[arg(
         long,
         value_name = "MS",

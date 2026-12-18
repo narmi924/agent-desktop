@@ -220,12 +220,14 @@ mod imp {
             if self.read_set.reads_geometry_states_and_actions() {
                 let (properties, evidence) =
                     walk_node_evidence(properties, &label, self.owner_minimized);
+                let evidence =
+                    crate::tree::properties::ElementProperties::with_instance(evidence, node);
                 return (properties, evidence, failed);
             }
             let vocabulary = walk_identity_vocabulary(&properties, &label);
             (
                 properties.clone(),
-                properties.locator_evidence(vocabulary),
+                properties.element_evidence(vocabulary, node),
                 failed,
             )
         }

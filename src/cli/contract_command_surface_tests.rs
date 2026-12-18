@@ -4,10 +4,13 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const NON_COMMAND_MODULES: &[&str] = &[
+    "action_guard",
     "combo",
     "escape_route",
     "execute_by_ref",
     "find_live",
+    "frame_pointer",
+    "snapshot_changes",
     "helpers",
     "helpers_test_support",
     "input_hold_policy",
@@ -28,6 +31,8 @@ const NON_COMMAND_MODULES: &[&str] = &[
     "surface_scope",
     "type_text_interval",
     "type_text_interval_verify",
+    "type_text_post",
+    "type_text_window",
     "stale_retry_test_support",
     "wait_element",
     "wait_latest_ref_cache",
@@ -76,6 +81,7 @@ const COMMAND_SPECIFIC_TESTS: &[&str] = &[
     "cursor-overlay",
     "find",
     "focus-window",
+    "page-option",
     "is",
     "list-apps",
     "right-click",
@@ -116,6 +122,7 @@ const ADAPTER_PASSTHROUGH_COMMANDS: &[&str] = &[
     "dismiss-all-notifications",
     "dismiss-notification",
     "drag",
+    "drop-files",
     "get",
     "hover",
     "key-down",
@@ -138,6 +145,8 @@ const ADAPTER_PASSTHROUGH_COMMANDS: &[&str] = &[
     "press",
     "resize-window",
     "restore",
+    "restore-cursor",
+    "ocr",
     "screenshot",
 ];
 
@@ -193,7 +202,7 @@ fn macos_capability_count_includes_restored_notifications() {
     let commands = cli_command_names();
     assert_eq!(
         commands.len(),
-        61,
+        65,
         "the published CLI command count changed; update capability documentation"
     );
 }

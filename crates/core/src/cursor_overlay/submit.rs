@@ -1,7 +1,7 @@
 use super::{CursorArrival, CursorPhase};
 use crate::{
     AdapterError, CommandContext, DeliveryDisposition, DeliverySemantics, MouseEvent,
-    OperationReport, PlatformAdapter, Point, ProcessId, Rect,
+    MouseEventKind, OperationReport, PlatformAdapter, Point, ProcessId, Rect,
 };
 
 const DISPATCH_RESERVE_MS: u64 = 100;
@@ -258,6 +258,15 @@ fn update(adapter: &dyn PlatformAdapter, control: &super::CursorOverlayControl) 
     true
 }
 
+/// A pointer event with the cursor presentation it asks for. `hold_ms` keeps
+/// the button down that long instead of a normal press.
+pub(crate) struct PointerPress {
+    pub(crate) event: MouseEvent,
+    pub(crate) click: bool,
+    pub(crate) owner: Option<ProcessId>,
+    pub(crate) hold_ms: Option<u64>,
+}
+
 /// Moves the drawn cursor to `event`'s point, sends the event and plays its
 /// effect. `owner` names the process whose window the event lands in, which a
 /// ref target knows and raw coordinates do not.
@@ -269,6 +278,31 @@ pub(crate) fn dispatch_mouse_event_with_cursor(
     owner: Option<ProcessId>,
     lease: &crate::InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
+    dispatch_press_with_cursor(
+        adapter,
+        context,
+        PointerPress {
+            event,
+            click,
+            owner,
+            hold_ms: None,
+        },
+        lease,
+    )
+}
+
+pub(crate) fn dispatch_press_with_cursor(
+    adapter: &dyn PlatformAdapter,
+    context: &CommandContext,
+    press: PointerPress,
+    lease: &crate::InteractionLease,
+) -> Result<OperationReport, AdapterError> {
+    let PointerPress {
+        event,
+        click,
+        owner,
+        hold_ms,
+    } = press;
     let point = event.point.clone();
     crate::cursor_overlay::submit_travel(
         adapter,
@@ -277,7 +311,31 @@ pub(crate) fn dispatch_mouse_event_with_cursor(
         lease,
         CursorArrival::new(click, owner),
     );
-    let result = adapter.mouse_event(event, lease);
+    let glides = matches!(
+        event.kind,
+        MouseEventKind::Move | MouseEventKind::Click { .. } | MouseEventKind::Wheel { .. }
+    );
+    let result = match (context.human().filter(|_| glides), hold_ms) {
+        (Some(human), _) => {
+            let target = crate::input::human_glide::GlideTarget::point(&point);
+            let press = crate::input::human_glide::glide(adapter, target, human, lease)?;
+            match event.kind {
+                MouseEventKind::Click { .. } => {
+                    std::thread::sleep(std::time::Duration::from_millis(press.settle_ms));
+                    adapter.mouse_click_held(event, hold_ms.unwrap_or(press.hold_ms), lease)
+                }
+                MouseEventKind::Wheel { .. } => {
+                    std::thread::sleep(std::time::Duration::from_millis(press.settle_ms));
+                    crate::input::human_wheel::roll(event, human, |notch| {
+                        adapter.mouse_event(notch, lease)
+                    })
+                }
+                _ => adapter.mouse_event(event, lease),
+            }
+        }
+        (None, Some(hold_ms)) => adapter.mouse_click_held(event, hold_ms, lease),
+        (None, None) => adapter.mouse_event(event, lease),
+    };
     if crate::cursor_overlay::input_was_delivered(&result) {
         crate::cursor_overlay::submit_effect(adapter, context, point, None, click, owner);
     }

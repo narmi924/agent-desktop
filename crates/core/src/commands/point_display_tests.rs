@@ -208,6 +208,7 @@ fn ref_hover_ref_drag_and_raw_mouse_commands_refuse_off_display_targets() {
                 button: crate::MouseButton::Left,
                 count: 1,
                 modifiers: Vec::new(),
+                hold_ms: None,
                 window_id: None,
             },
             &adapter,

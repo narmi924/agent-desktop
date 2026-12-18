@@ -45,9 +45,9 @@ pub use renderer_image::{RENDERER_IMAGE_STEM, is_renderer_image_stem};
 pub use renderer_lifecycle::{RendererEvent, RendererState};
 pub use style::CursorOverlayStyle;
 pub(crate) use submit::{
-    cancel_drag, confirms_delivery, dispatch_mouse_event_with_cursor, input_was_delivered,
-    submit_caret, submit_caret_follow, submit_drag, submit_drag_effect, submit_effect,
-    submit_travel, submit_travel_before_lease,
+    PointerPress, cancel_drag, confirms_delivery, dispatch_mouse_event_with_cursor,
+    dispatch_press_with_cursor, input_was_delivered, submit_caret, submit_caret_follow,
+    submit_drag, submit_drag_effect, submit_effect, submit_travel, submit_travel_before_lease,
 };
 pub use timing::{
     CURSOR_ARRIVAL_TIMEOUT_MS, CURSOR_HIGHLIGHT_HOLD_MS, CURSOR_IDLE_REST_MS,

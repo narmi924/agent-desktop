@@ -176,9 +176,8 @@ fn launch_suggestion(cdp_requested: bool, launched: &LaunchResult) -> Option<Str
     }
     if !cdp_requested && launched.guidance.renderer == Some(RendererKind::Chromium) {
         return Some(
-            "Chromium app: for web-content work, run close-app and then launch --cdp, then \
-             drive the web contents with agent-browser or any CDP client. Accessibility \
-             commands still cover everything, including native menus and dialogs."
+            "Use accessibility commands in the open window. For DOM access, launch a dedicated \
+             instance with --cdp and connect with agent-browser; leave the user's own window open."
                 .to_owned(),
         );
     }

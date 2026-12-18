@@ -22,6 +22,21 @@ pub fn execute(
     execute_ref_action_with_context(args, adapter, context.request_base(action), context)
 }
 
+pub fn click_in_selected_tab(
+    args: RefArgs,
+    adapter: &dyn PlatformAdapter,
+    context: &CommandContext,
+    tab: &str,
+) -> Result<Value, AppError> {
+    super::helpers::selected_tab::execute_in_selected_tab(
+        args,
+        adapter,
+        context.request_base(Action::Click),
+        context,
+        tab,
+    )
+}
+
 #[cfg(test)]
 #[path = "ref_action_command_tests.rs"]
 mod tests;

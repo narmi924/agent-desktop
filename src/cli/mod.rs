@@ -9,12 +9,13 @@ pub(crate) use root::Cli;
 use crate::cli_args::{
     FindArgs, GetArgs, IsArgs, ListSurfacesArgs, RefArgs, ScreenshotArgs, SnapshotArgs,
     actions::{
-        HoverArgs, KeyComboArgs, MouseClickArgs, MouseMoveArgs, MousePointArgs, PressArgs,
-        ScrollArgs, SelectArgs, SetValueArgs, TypeArgs,
+        ClickArgs, HoverArgs, KeyComboArgs, MouseClickArgs, MouseMoveArgs, MousePointArgs,
+        PressArgs, ScrollArgs, SelectArgs, SetValueArgs, TypeArgs,
     },
     batch::BatchArgs,
     cursor_overlay::CursorOverlayArgs,
     drag::DragCliArgs,
+    file_drop::DropFilesArgs,
     mouse_wheel::MouseWheelArgs,
     notifications::{
         DismissAllNotificationsCliArgs, DismissNotificationCliArgs, ListNotificationsCliArgs,
@@ -39,14 +40,20 @@ pub(crate) enum Commands {
     Find(FindArgs),
     #[command(about = "Take a PNG screenshot of an application window")]
     Screenshot(ScreenshotArgs),
-    #[command(about = "Read an element property (text, value, title, bounds, role, states, url)")]
+    #[command(about = "Read visible text from a window or saved image and locate it")]
+    Ocr(crate::cli_args::ocr::OcrArgs),
+    #[command(
+        about = "Read an element property (text, value, title, bounds, role, states, url, selection)"
+    )]
     Get(GetArgs),
     #[command(
         about = "Check element state (visible, enabled, checked, focused, expanded, selected)"
     )]
     Is(IsArgs),
     #[command(about = "Click element via accessibility press action")]
-    Click(RefArgs),
+    Click(ClickArgs),
+    #[command(about = "Operate a choice from the same captured web document and selected tab")]
+    PageOption(crate::cli_args::actions::PageOptionArgs),
     #[command(about = "Physically double-click element; requires --headed")]
     DoubleClick(RefArgs),
     #[command(
@@ -89,6 +96,10 @@ pub(crate) enum Commands {
     Hover(HoverArgs),
     #[command(about = "Drag from one element or point to another (requires --headed)")]
     Drag(DragCliArgs),
+    #[command(
+        about = "Drop files onto a window at an element or a point of a captured image, without the pointer or the foreground"
+    )]
+    DropFiles(DropFilesArgs),
     #[command(about = "Move cursor to absolute screen coordinates (requires --headed)")]
     MouseMove(MouseMoveArgs),
     #[command(
@@ -149,6 +160,10 @@ pub(crate) enum Commands {
     ClipboardSet(ClipboardSetArgs),
     #[command(about = "Clear the clipboard")]
     ClipboardClear,
+    #[command(
+        about = "Put your own mouse pointer back if a run that was cut short left the agent pointer on screen"
+    )]
+    RestoreCursor,
     #[command(about = "Wait for time (ms), element presence, text, or window appearance")]
     Wait(WaitArgs),
     #[command(about = "Show adapter health, platform info, and permission state")]
@@ -196,9 +211,11 @@ impl Commands {
             Self::Snapshot(_) => CommandMetadata::new("snapshot", true),
             Self::Find(_) => CommandMetadata::new("find", false),
             Self::Screenshot(_) => CommandMetadata::new("screenshot", false),
+            Self::Ocr(_) => CommandMetadata::new("ocr", false),
             Self::Get(_) => CommandMetadata::new("get", false),
             Self::Is(_) => CommandMetadata::new("is", false),
             Self::Click(_) => CommandMetadata::new("click", true),
+            Self::PageOption(_) => CommandMetadata::new("page-option", true),
             Self::DoubleClick(_) => CommandMetadata::new("double-click", true),
             Self::TripleClick(_) => CommandMetadata::new("triple-click", true),
             Self::RightClick(_) => CommandMetadata::new("right-click", true),
@@ -219,6 +236,7 @@ impl Commands {
             Self::KeyUp(_) => CommandMetadata::new("key-up", false),
             Self::Hover(_) => CommandMetadata::new("hover", true),
             Self::Drag(_) => CommandMetadata::new("drag", true),
+            Self::DropFiles(_) => CommandMetadata::new("drop-files", false),
             Self::MouseMove(_) => CommandMetadata::new("mouse-move", false),
             Self::MouseClick(_) => CommandMetadata::new("mouse-click", false),
             Self::MouseDown(_) => CommandMetadata::new("mouse-down", false),
@@ -246,6 +264,7 @@ impl Commands {
             Self::ClipboardGet(_) => CommandMetadata::new("clipboard-get", false),
             Self::ClipboardSet(_) => CommandMetadata::new("clipboard-set", false),
             Self::ClipboardClear => CommandMetadata::new("clipboard-clear", false),
+            Self::RestoreCursor => CommandMetadata::new("restore-cursor", false),
             Self::Wait(_) => CommandMetadata::new("wait", false),
             Self::Status => CommandMetadata::new("status", false),
             Self::Permissions(_) => CommandMetadata::new("permissions", false),
@@ -270,6 +289,7 @@ impl Commands {
     pub(crate) fn is_mutating(&self) -> bool {
         match self {
             Self::Click(_)
+            | Self::PageOption(_)
             | Self::DoubleClick(_)
             | Self::TripleClick(_)
             | Self::RightClick(_)
@@ -290,6 +310,7 @@ impl Commands {
             | Self::KeyUp(_)
             | Self::Hover(_)
             | Self::Drag(_)
+            | Self::DropFiles(_)
             | Self::MouseMove(_)
             | Self::MouseClick(_)
             | Self::MouseDown(_)
@@ -309,6 +330,7 @@ impl Commands {
             | Self::NotificationAction(_)
             | Self::ClipboardSet(_)
             | Self::ClipboardClear
+            | Self::RestoreCursor
             | Self::Batch(_) => true,
             Self::Screenshot(args) => args.output_path.is_some(),
             Self::ClipboardGet(args) => args.out.is_some(),
@@ -326,6 +348,7 @@ impl Commands {
                 matches!(&args.action, crate::cli_args::trace::TraceAction::Export(_))
             }
             Self::Snapshot(_)
+            | Self::Ocr(_)
             | Self::Find(_)
             | Self::Get(_)
             | Self::Is(_)

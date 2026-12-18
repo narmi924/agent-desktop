@@ -84,6 +84,12 @@ fn another_binary_is_rejected_even_from_our_own_build_tree() {
         "agent-desktop-ffi.exe"
     )));
     assert!(!is_agent_desktop_image(&under_build_tree("agent.exe")));
+    assert!(!is_agent_desktop_image(&under_build_tree(
+        "agent-desktop-win32-x64.exe.sha256"
+    )));
+    assert!(!is_agent_desktop_image(&under_build_tree(
+        "agent-desktop-linux-x64"
+    )));
 }
 
 /// Only the final component is the image. A directory named after the project

@@ -19,6 +19,7 @@ use crate::{
 
 mod bounded_json;
 mod execution;
+mod more;
 pub(crate) mod preparation;
 mod result_entry;
 
@@ -154,10 +155,7 @@ pub(crate) fn parse_command(item: BatchCommand) -> Result<Commands, AppError> {
             "Batch commands cannot be nested",
             "Flatten nested batches into one top-level batch array",
         )),
-        other => Err(AppError::invalid_input(format!(
-            "Unknown batch command {}",
-            crate::diagnostic::token_label(other)
-        ))),
+        other => more::parse(other, item.args),
     }
 }
 

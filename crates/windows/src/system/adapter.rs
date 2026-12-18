@@ -22,7 +22,7 @@ impl SystemOps for WindowsAdapter {
     }
 
     fn run_cursor_overlay_child(&self) -> Option<Result<(), AdapterError>> {
-        crate::system::cursor_overlay::child::entry_from_env()
+        crate::system::agent_pointer::child_from_env()
     }
 
     /// The cross-process desktop-interaction lease: an exclusive,

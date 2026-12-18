@@ -212,6 +212,10 @@ impl Baseline {
         ))
     }
 
+    pub(crate) fn both_complete(&self, result: &SnapshotResult) -> bool {
+        self.complete && result.complete && result.identity_unproven.is_none()
+    }
+
     /// Adds `since` and `unchanged: true` or a `delta` to `body`, which must
     /// not carry the tree. `removed` is only reported when both reads were
     /// complete: a node a truncated read did not reach is not known to be gone.
@@ -229,7 +233,7 @@ impl Baseline {
             }
             seen.insert(key);
         });
-        let both_complete = self.complete && result.complete && result.identity_unproven.is_none();
+        let both_complete = self.both_complete(result);
         let removed: Vec<Value> = if both_complete {
             let gone = self.nodes.iter().filter(|node| !seen.contains(&node.key()));
             gone.map(|node| removed_entry(node, since)).collect()

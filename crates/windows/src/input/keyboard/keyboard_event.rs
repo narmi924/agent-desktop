@@ -169,16 +169,34 @@ pub(crate) fn is_extended_key(vk: u16) -> bool {
     )
 }
 
-pub(crate) fn key_input(vk: u16, key_up: bool) -> KeyboardInputEvent {
-    let extended = if is_extended_key(vk) {
-        KEYEVENTF_EXTENDEDKEY
-    } else {
-        0
+/// The scan code of `vk` in the foreground window's keyboard layout, and
+/// whether the key belongs to the extended block. An input method reads the
+/// scan code, so a key sent without one can be dropped or misread.
+#[cfg(target_os = "windows")]
+fn scan_code(vk: u16) -> (u16, bool) {
+    use windows_sys::Win32::UI::{
+        Input::KeyboardAndMouse::{GetKeyboardLayout, MAPVK_VK_TO_VSC_EX, MapVirtualKeyExW},
+        WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
     };
+    let thread = unsafe { GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut()) };
+    let layout = unsafe { GetKeyboardLayout(thread) };
+    let mapped = unsafe { MapVirtualKeyExW(u32::from(vk), MAPVK_VK_TO_VSC_EX, layout) };
+    let extended = is_extended_key(vk) || mapped >> 8 == 0xE0;
+    ((mapped & 255) as u16, extended)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn scan_code(vk: u16) -> (u16, bool) {
+    (0, is_extended_key(vk))
+}
+
+pub(crate) fn key_input(vk: u16, key_up: bool) -> KeyboardInputEvent {
+    let (scan, extended) = scan_code(vk);
+    let extended = if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
     let release = if key_up { KEYEVENTF_KEYUP } else { 0 };
     KeyboardInputEvent {
         vk,
-        scan: 0,
+        scan,
         flags: extended | release,
     }
 }

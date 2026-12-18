@@ -21,6 +21,12 @@ pub(super) fn resolve_for_dispatch(
     resolved: Option<NativeHandle>,
     lease: &InteractionLease,
 ) -> Result<(NativeHandle, RefLanding), AdapterError> {
+    if crate::ref_action::page::selected_tab::is_choice(target) {
+        return crate::ref_action::page::selected_tab::choice(target)
+            .map(|handle| (handle, RefLanding::Original))
+            .map_err(mark_pre_dispatch_resolution_failure)
+            .inspect_err(|error| trace_resolve_error(target.context, target.ref_id, error));
+    }
     match resolved
         .filter(|_| element_token(target.entry).is_none() && target.entry.scope.chain.is_empty())
     {

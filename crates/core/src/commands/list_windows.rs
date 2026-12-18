@@ -14,7 +14,7 @@ pub fn execute(args: ListWindowsArgs, adapter: &dyn PlatformAdapter) -> Result<V
         focused_only: false,
         app: args.app,
     };
-    let windows = adapter.list_windows(
+    let windows = adapter.window_listings(
         &filter,
         crate::Deadline::after(
             args.timeout_ms

@@ -58,6 +58,7 @@ fn args() -> MouseClickArgs {
         button: MouseButton::Left,
         count: 1,
         modifiers: vec![Modifier::Shift],
+        hold_ms: None,
         window_id: Some(TARGET_WINDOW.into()),
     }
 }

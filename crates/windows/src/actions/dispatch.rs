@@ -1,6 +1,7 @@
 //! `execute_action` match over every `Action` variant.
 //!
-//! Click routes through `click`. SetValue / Clear route
+//! Click sends `BM_CLICK` to a push button that is its own window (see
+//! `native_button`) and otherwise routes through `click`. SetValue / Clear route
 //! through `value_write`. Toggle / Check / Uncheck and Expand / Collapse route
 //! through `toggle_state` and `disclosure`. Select and Scroll route through
 //! their dedicated modules. SetFocus routes through `focus`.
@@ -23,6 +24,7 @@ mod imp {
     use crate::actions::click::{ClickActivationPolicy, click_steps};
     use crate::actions::disclosure::disclosure_steps;
     use crate::actions::focus::focus_element;
+    use crate::actions::native_button;
     use crate::actions::physical_click::{
         ClickSpec, double_click_steps, physical_click_steps, right_click_steps, triple_click_steps,
     };
@@ -49,25 +51,29 @@ mod imp {
         let element = uia_element(handle)?;
         deadline.ensure_remaining()?;
         corroborate_verified_process(element)?;
+        if request.focused_page_typing() {
+            crate::input::keyboard::require_free_typing_keys()?;
+        }
         match &request.action {
             Action::Click => {
                 let steps = if request.policy.is_headed() {
                     click_steps_physical(element, &request, deadline)?
                 } else {
-                    click_steps(
-                        element,
-                        request.policy,
-                        deadline,
-                        ClickActivationPolicy::ClassifiedByRef,
-                    )?
+                    return execute_click(element, request.policy, deadline);
                 };
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::SetFocus => focus_element(element, &request, deadline),
             Action::ScrollTo => execute_scroll_to(handle, request.policy, lease),
             Action::TypeText(text) => {
-                let execution =
-                    type_text_steps(element, text, request.policy, request.typing_mode, deadline)?;
+                let execution = type_text_steps(
+                    element,
+                    text,
+                    request.policy,
+                    request.typing_mode,
+                    deadline,
+                    request.focused_page_typing(),
+                )?;
                 let result = ActionResult::from_execution(&request.action, execution.steps);
                 execution.typing.apply(result)
             }
@@ -81,6 +87,7 @@ mod imp {
                     request.policy,
                     deadline,
                     request.verified_point().cloned(),
+                    request.human(),
                 )?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
@@ -90,6 +97,7 @@ mod imp {
                     request.policy,
                     deadline,
                     request.verified_point().cloned(),
+                    request.human(),
                 )?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
@@ -99,6 +107,7 @@ mod imp {
                     request.policy,
                     deadline,
                     request.verified_point().cloned(),
+                    request.human(),
                 )?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
@@ -144,7 +153,16 @@ mod imp {
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::Scroll(direction, amount) => {
-                let steps = scroll_steps(element, direction, *amount, request.policy, deadline)?;
+                let steps = if request.scroll_by_viewport() {
+                    crate::actions::scroll::scroll_viewport(
+                        element,
+                        direction,
+                        request.policy,
+                        deadline,
+                    )?
+                } else {
+                    scroll_steps(element, direction, *amount, request.policy, deadline)?
+                };
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
         }
@@ -160,6 +178,7 @@ mod imp {
             ClickSpec {
                 button: agent_desktop_core::MouseButton::Left,
                 count: 1,
+                human: request.human(),
             },
             request.policy,
             deadline,
@@ -209,6 +228,25 @@ mod imp {
             &Action::ScrollTo,
             vec![done.outcome.step(done.label)],
         ))
+    }
+
+    fn execute_click(
+        element: &crate::tree::element::UIAElement,
+        policy: agent_desktop_core::InteractionPolicy,
+        deadline: Deadline,
+    ) -> Result<ActionResult, AdapterError> {
+        if let Some(button) = native_button::push_button_window(element) {
+            if let Some(result) = native_button::click(button, deadline)? {
+                return Ok(result);
+            }
+        }
+        let steps = click_steps(
+            element,
+            policy,
+            deadline,
+            ClickActivationPolicy::ClassifiedByRef,
+        )?;
+        Ok(ActionResult::from_execution(&Action::Click, steps))
     }
 }
 

@@ -2,7 +2,9 @@ use agent_desktop_core::AppError;
 use clap::Parser;
 use serde::Deserialize;
 
+pub(crate) use super::page_choice::{ChoiceOperation, ClickArgs, PageOptionArgs};
 use super::point::parse_xy;
+use super::type_entry::{CaretPlaceArg, PageEntryMode};
 
 fn default_scroll_amount() -> u32 {
     3
@@ -29,17 +31,27 @@ fn default_ref_timeout_ms() -> u64 {
 pub(crate) struct TypeArgs {
     #[arg(
         value_name = "REF",
-        help = "Qualified ref from snapshot (@<snapshot_id>:eN)"
+        required_unless_present = "window_id",
+        help = "Qualified ref from snapshot (@<snapshot_id>:eN); with --window-id, the text to type"
     )]
-    pub ref_id: String,
+    #[serde(default)]
+    pub ref_id: Option<String>,
     #[arg(
         value_name = "TEXT",
         allow_hyphen_values = true,
         help = "Text to type",
-        required_unless_present = "stdin",
+        required_unless_present_any = ["stdin", "window_id"],
         conflicts_with = "stdin"
     )]
     pub text: Option<String>,
+    #[arg(
+        long = "window-id",
+        value_name = "ID",
+        conflicts_with = "selected_tab",
+        help = "Type into the place that has keyboard focus in this window, for windows that expose no field ref; needs --headed and reports delivered_unverified. --interval-ms and --human pace it one keystroke at a time"
+    )]
+    #[serde(default)]
+    pub window_id: Option<String>,
     #[arg(
         long = "timeout-ms",
         help = "Maximum wait in milliseconds, covering ref resolution, actionability and delivery of the text; default 5000 plus 30 per character of TEXT; 0 disables the wait"
@@ -59,6 +71,26 @@ pub(crate) struct TypeArgs {
     )]
     #[serde(default)]
     pub interval_ms: Option<u64>,
+    /// Type into this captured tab while its editor has keyboard focus
+    #[arg(long, requires = "interval_ms")]
+    #[serde(default)]
+    pub selected_tab: Option<String>,
+    /// multiline presses Enter for each line break, where Enter starts a new line; the replace modes need --selected-tab
+    #[arg(long, value_enum)]
+    #[serde(default)]
+    pub entry_mode: Option<PageEntryMode>,
+    /// Put the caret at the start or the end of the field before typing; needs --headed
+    #[arg(long, value_enum, value_name = "PLACE")]
+    #[serde(default)]
+    pub at: Option<CaretPlaceArg>,
+    /// Windows: with --window-id, send the text to that window as character messages; the window stays where it is and the keyboard stays with the person, so --headed is not needed. Only apps that take posted characters respond (not Chromium or Electron); line breaks are refused
+    #[arg(
+        long,
+        requires = "window_id",
+        conflicts_with_all = ["interval_ms", "selected_tab", "entry_mode", "at"]
+    )]
+    #[serde(default)]
+    pub post: bool,
 }
 
 impl TypeArgs {
@@ -104,6 +136,13 @@ pub(crate) struct SetValueArgs {
     #[arg(long, help = "Read up to 128 KiB of UTF-8 text from a pipe or file")]
     #[serde(skip)]
     pub stdin: bool,
+    #[serde(default)]
+    #[arg(
+        long,
+        value_name = "REF",
+        help = "Require this same-snapshot document tab to still be selected (Windows)"
+    )]
+    pub selected_tab: Option<String>,
 }
 
 #[derive(Parser, Debug, Deserialize)]
@@ -231,6 +270,14 @@ pub(crate) struct MouseMoveArgs {
         help = "Absolute coordinates as x,y; requires --headed; write a negative value with = (--xy=-100,50)"
     )]
     pub xy: String,
+    /// Captured tab and document refs, optionally followed by the required pointer receiver
+    #[arg(long, num_args = 1..=3, value_name = "REF")]
+    #[serde(default)]
+    pub page_refs: Vec<String>,
+    /// Captured window image from the companion's view command; --xy is then in that image's pixels
+    #[arg(long, value_name = "IMAGE.png", conflicts_with = "page_refs")]
+    #[serde(default)]
+    pub frame: Option<std::path::PathBuf>,
 }
 
 #[derive(Parser, Debug, Deserialize)]
@@ -247,6 +294,7 @@ pub(crate) struct MouseClickArgs {
     #[arg(
         long,
         requires = "window_xy",
+        conflicts_with_all = ["page_refs", "frame", "hold_ms", "post"],
         help = "Window id from list-windows; clicks without raising the window or moving the pointer"
     )]
     #[serde(default)]
@@ -275,6 +323,22 @@ pub(crate) struct MouseClickArgs {
     )]
     #[serde(default)]
     pub modifiers: Vec<String>,
+    /// Captured tab and document refs, optionally followed by the required pointer receiver
+    #[arg(long, num_args = 1..=3, value_name = "REF")]
+    #[serde(default)]
+    pub page_refs: Vec<String>,
+    /// Captured window image from the companion's view command; --xy is then in that image's pixels
+    #[arg(long, value_name = "IMAGE.png", conflicts_with = "page_refs")]
+    #[serde(default)]
+    pub frame: Option<std::path::PathBuf>,
+    /// Windows: keep the button down this long, for a long press (1 to 10000; one click)
+    #[arg(long, value_name = "MS", conflicts_with_all = ["page_refs", "frame"])]
+    #[serde(default)]
+    pub hold_ms: Option<u64>,
+    /// Windows: post the click to the window under the point as window messages; the cursor and the window in front stay as they are, so --headed is not needed. Needs --frame
+    #[arg(long, requires = "frame", conflicts_with = "modifiers")]
+    #[serde(default)]
+    pub post: bool,
 }
 
 impl MouseClickArgs {

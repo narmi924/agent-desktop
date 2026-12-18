@@ -23,7 +23,6 @@ use crate::actions::edit_replace::{insert_text, native_edit};
 use crate::actions::physical_target::ensure_elevation_allows;
 use crate::actions::physical_target::{
     ensure_keyboard_delivery_ready, ensure_keyboard_policy, focus_lost_before_delivery,
-    keyboard_focus_ready,
 };
 #[cfg(target_os = "windows")]
 use crate::actions::value_write::{invoke_value_set, value_writable};
@@ -65,7 +64,15 @@ pub(crate) fn type_text_steps(
     policy: InteractionPolicy,
     typing_mode: TypingMode,
     deadline: Deadline,
+    layout_keys: bool,
 ) -> Result<TypeTextExecution, AdapterError> {
+    if crate::input::keyboard::escape_held() {
+        return Err(AdapterError::new(
+            agent_desktop_core::ErrorCode::ActionFailed,
+            "Typing stopped by Escape",
+        )
+        .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()));
+    }
     let background = !policy.allow_focus_steal;
     let edit = native_edit(element);
     let appendable = value_writable(element) && append_target(read_text(element).as_deref());
@@ -99,13 +106,18 @@ pub(crate) fn type_text_steps(
     };
     let mut physical = || {
         preflight_text(text, deadline)?;
-        if !ensure_keyboard_delivery_ready(element, deadline)? {
-            return Err(focus_lost_before_delivery());
-        }
-        let verify = |deadline: Deadline| match keyboard_focus_ready(element, deadline)? {
+        let verify = |deadline: Deadline| match ensure_keyboard_delivery_ready(
+            element,
+            deadline,
+            layout_keys,
+        )? {
             true => Ok(()),
             false => Err(focus_lost_before_delivery()),
         };
+        verify(deadline)?;
+        if layout_keys && crate::input::keyboard::type_layout_character(text, deadline, verify)? {
+            return Ok(DeliveryOutcome::from_delivery(true, false));
+        }
         if !paces_with_echo(typing_mode) {
             type_text_from_gate(text, true, deadline, verify)?;
             return Ok(DeliveryOutcome::from_delivery(true, false));
@@ -210,7 +222,7 @@ pub(crate) fn press_key_element_steps(
 ) -> Result<Vec<ActionStep>, AdapterError> {
     ensure_keyboard_policy(policy)?;
     deadline.ensure_remaining()?;
-    let focus_ready = ensure_keyboard_delivery_ready(element, deadline)?;
+    let focus_ready = ensure_keyboard_delivery_ready(element, deadline, false)?;
     press_key_from_gate(combo, focus_ready, deadline).map(|step| vec![step])
 }
 

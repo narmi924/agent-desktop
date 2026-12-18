@@ -66,11 +66,15 @@ pub(crate) fn ensure_click_delivery_ready(
 pub(crate) fn ensure_keyboard_delivery_ready(
     element: &UIAElement,
     deadline: Deadline,
+    allow_owned_list: bool,
 ) -> Result<bool, AdapterError> {
     deadline.ensure_remaining()?;
     corroborate_verified_process(element)?;
     ensure_elevation_allows(element)?;
-    keyboard_focus_ready(element, deadline)
+    let Some(target) = verified_target(element) else {
+        return Ok(false);
+    };
+    crate::actions::focus::keyboard_focus_ready(element, &target, deadline, allow_owned_list)
 }
 
 /// Whether the element's verified process instance still owns the desktop's
@@ -82,7 +86,7 @@ pub(crate) fn keyboard_focus_ready(
     let Some(target) = verified_target(element) else {
         return Ok(false);
     };
-    crate::actions::focus::keyboard_focus_ready(element, &target, deadline)
+    crate::actions::focus::keyboard_focus_ready(element, &target, deadline, false)
 }
 
 pub(crate) fn verified_target(element: &UIAElement) -> Option<ProcessIdentity> {

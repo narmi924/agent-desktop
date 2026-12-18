@@ -224,6 +224,34 @@ fn re_verify(info: &WindowInfo) -> Result<(), AdapterError> {
     evidence.verify_stored()
 }
 
+/// Sample ownership on both sides of the enabled check. A shared process
+/// without a direct owner relationship does not identify a document's dialog.
+#[cfg(target_os = "windows")]
+pub(crate) fn listing(info: WindowInfo) -> agent_desktop_core::WindowListing {
+    use super::window_identity::live_window_owner;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GW_OWNER, GetWindow};
+
+    let handle = parse_handle(&info.id);
+    let mut listed = agent_desktop_core::WindowListing::from(info);
+    let pid = listed.info.pid;
+    if listed.info.process_instance.is_none() || live_window_owner(handle) != Some(pid) {
+        return listed;
+    }
+    let owner = unsafe { GetWindow(handle, GW_OWNER) };
+    let enabled = super::waiting_dialog::is_enabled(handle);
+    if live_window_owner(handle) == Some(pid) {
+        listed.enabled = Some(enabled);
+        if !owner.is_null()
+            && owner != handle
+            && live_window_owner(owner) == Some(pid)
+            && unsafe { GetWindow(handle, GW_OWNER) } == owner
+        {
+            listed.owner_window = Some(window_id(owner));
+        }
+    }
+    listed
+}
+
 pub(crate) fn parse_handle(id: &str) -> super::window_enum::WindowHandle {
     id.strip_prefix("w-")
         .and_then(|number| number.parse::<usize>().ok())

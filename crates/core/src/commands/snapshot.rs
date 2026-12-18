@@ -135,8 +135,11 @@ pub fn execute(
     )?;
 
     let mut body = snapshot_body(&result, None, None, baseline.is_none())?;
-    if let Some(baseline) = &baseline {
+    if let (Some(baseline), Some(since)) = (&baseline, args.since.as_deref()) {
         baseline.apply(&result, &mut body);
+        if baseline.both_complete(&result) {
+            super::snapshot_changes::attach(&mut body, since, &result.refmap, context)?;
+        }
     }
     Ok(body)
 }

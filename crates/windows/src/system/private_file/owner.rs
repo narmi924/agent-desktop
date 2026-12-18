@@ -219,7 +219,7 @@ pub(super) fn process_token_user_sid_for_tests() -> std::io::Result<SidBuffer> {
 /// the `WinLocalSystemSid`, built programmatically so the seam stays portable
 /// and privilege-free.
 #[cfg(test)]
-pub(super) mod forced_foreign_owner {
+pub(in crate::system) mod forced_foreign_owner {
     use std::cell::Cell;
 
     use windows_sys::Win32::Security::WinLocalSystemSid;
@@ -238,7 +238,7 @@ pub(super) mod forced_foreign_owner {
         SidBuffer::well_known(WinLocalSystemSid)
     }
 
-    pub(in super::super) fn with_forced_foreign_owner<R>(run: impl FnOnce() -> R) -> R {
+    pub(in crate::system) fn with_forced_foreign_owner<R>(run: impl FnOnce() -> R) -> R {
         crate::system::test_support::helpers::with_flag(&FORCE_FOREIGN_OWNER, true, run)
     }
 }

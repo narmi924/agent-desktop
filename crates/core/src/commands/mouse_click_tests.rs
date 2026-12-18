@@ -32,6 +32,9 @@ impl SystemOps for ModifierCaptureAdapter {
     }
 }
 
+#[path = "mouse_click_hold_tests.rs"]
+mod hold;
+
 impl InputOps for ModifierCaptureAdapter {
     fn mouse_event(
         &self,
@@ -58,6 +61,7 @@ fn requested_modifiers_reach_the_dispatched_mouse_event() {
             button: MouseButton::Left,
             count: 1,
             modifiers: vec![Modifier::Meta, Modifier::Shift],
+            hold_ms: None,
             window_id: None,
         },
         &adapter,
@@ -83,6 +87,7 @@ fn no_modifiers_requested_dispatches_empty_modifiers() {
             button: MouseButton::Left,
             count: 1,
             modifiers: Vec::new(),
+            hold_ms: None,
             window_id: None,
         },
         &adapter,
@@ -116,6 +121,7 @@ fn headed_mouse_click_presents_agent_cursor_after_delivery() {
             button: MouseButton::Left,
             count: 1,
             modifiers: Vec::new(),
+            hold_ms: None,
             window_id: None,
         },
         &adapter,
@@ -144,6 +150,7 @@ fn zero_clicks_fail_before_dispatch() {
             button: MouseButton::Left,
             count: 0,
             modifiers: Vec::new(),
+            hold_ms: None,
             window_id: None,
         },
         &adapter,
@@ -166,6 +173,7 @@ fn excessive_click_count_fails_before_dispatch() {
             button: MouseButton::Left,
             count: crate::MAX_MOUSE_CLICK_COUNT + 1,
             modifiers: Vec::new(),
+            hold_ms: None,
             window_id: None,
         },
         &adapter,
@@ -227,6 +235,7 @@ fn window_args(x: f64, y: f64, count: u32) -> MouseClickArgs {
         button: MouseButton::Right,
         count,
         modifiers: vec![Modifier::Shift],
+        hold_ms: None,
         window_id: Some("w-7".into()),
     }
 }

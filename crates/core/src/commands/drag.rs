@@ -15,6 +15,8 @@ use crate::{
 };
 use serde_json::{Value, json};
 
+pub mod frame;
+
 pub struct DragEndpoint {
     pub ref_id: Option<String>,
     pub xy: Option<(f64, f64)>,
@@ -155,7 +157,19 @@ pub fn execute(
         to.point.clone(),
         &lease,
     );
-    let result = adapter.drag(params, &lease);
+    let result = match context.human() {
+        Some(human) => {
+            let path = crate::plan_pointer_path(
+                &params.from,
+                &params.to,
+                crate::DEFAULT_TARGET_WIDTH,
+                human.pace,
+                &mut human.rng(),
+            );
+            adapter.drag_along(params, &path, &lease)
+        }
+        None => adapter.drag(params, &lease),
+    };
     let delivered = result
         .as_ref()
         .is_ok_and(|report| crate::cursor_overlay::confirms_delivery(report.disposition()));

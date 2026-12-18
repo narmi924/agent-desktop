@@ -57,6 +57,10 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
 - `agent-desktop wait --notification` opens and closes the center per poll when it was closed on entry, but leaves an already-open center open. Budget for the measured 1254.2 ms per poll median plus the polling interval; transient toasts can be missed.
 - `agent-desktop cursor-overlay enable` reports `rendered: true` only after renderer acknowledgement. The renderer starts from `agent-desktop.exe` or the npm `agent-desktop-win32-<x64|arm64>.exe`. It does not move the physical pointer, and headed actions skip its travel animation.
 - Sandboxes are not available on Windows yet; for your own container see `agent-browser.dev/desktop/guides/docker-container`.
+- `ocr` reads the text of a window (`--window-id`) or of a saved image (`--image`, with `--scale` when it was captured at another display scale); `--find TEXT` reports where that text sits, for self-drawn windows whose tree is empty.
+- `drop-files` drops files onto a window at a `--ref`, or at `--xy` in a `--frame` image, without moving the pointer or taking the foreground.
+- `page-option` acts on a web page choice through the `--selected-tab` and `--document` refs of the same full-window snapshot, and refuses when that tab is no longer selected.
+- `restore-cursor` puts the user's own pointer back when a run that was cut short left the agent pointer on screen.
 
 Value verification is not application commit: `delivered_verified` with `element_value` confirms only the field.
 `unavailable` means readback evidence was missing, not that delivery failed. `post_action_verification` means the readback

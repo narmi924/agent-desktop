@@ -39,5 +39,6 @@ pub(crate) struct SnapshotArgs {
         value_name = "SNAPSHOT_ID",
         help = "Return only what changed since this snapshot of the same target"
     )]
+    #[serde(default)]
     pub since: Option<String>,
 }

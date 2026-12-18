@@ -18,7 +18,12 @@ uiautomation = { version = "0.25", default-features = false, features = [
 ] }
 windows = { version = "0.62.2", features = [
   "Foundation",
+  "Foundation_Collections",
+  "Globalization",
   "Graphics_Capture",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage_Streams",
   "Graphics_DirectX_Direct3D11",
   "Win32_Graphics_Direct3D",
   "Win32_Graphics_Direct3D11",
@@ -30,6 +35,9 @@ windows = { version = "0.62.2", features = [
   "Win32_System_WinRT_Direct3D11",
   "Win32_System_WinRT_Graphics_Capture",
   "Win32_UI_Accessibility",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_Shell_PropertiesSystem",
 ] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
@@ -39,6 +47,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_System_ApplicationInstallationAndServicing",
+  "Win32_Storage_Packaging_Appx",
   "Win32_System_LibraryLoader",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
@@ -50,6 +59,7 @@ windows-sys = { version = "0.61", features = [
   # here - removing this feature fails the build.
   "Win32_System_IO",
   "Win32_System_Memory",
+  "Win32_System_Ole",
   "Win32_System_Pipes",
   "Win32_System_Registry",
   "Win32_Storage_Packaging_Appx",
@@ -60,6 +70,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_Graphics_Gdi",
   "Win32_Graphics_Dwm",
   "Win32_UI_Controls",
+  "Win32_UI_Input_Ime",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
 ] }

@@ -128,6 +128,7 @@ fn set_value_toggle_check_and_uncheck_report_the_state_they_read_back() {
         let args = SetValueArgs {
             ref_id: a.ref_id,
             value: "hello".into(),
+            selected_tab: None,
             timeout_ms: None,
         };
         set_value::execute(args, s, c)

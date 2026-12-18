@@ -144,3 +144,11 @@ fn the_process_focus_refusals_name_their_check_for_core() {
         assert_eq!(refusal.disposition, DeliverySemantics::not_delivered());
     }
 }
+
+#[test]
+fn the_first_character_goes_alone_and_a_surrogate_pair_stays_whole() {
+    assert_eq!(split_first_character("你好 Build"), ("你", "好 Build"));
+    assert_eq!(split_first_character("😀ok"), ("😀", "ok"));
+    assert_eq!(split_first_character("a"), ("a", ""));
+    assert_eq!(split_first_character(""), ("", ""));
+}

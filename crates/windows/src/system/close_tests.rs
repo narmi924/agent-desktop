@@ -146,16 +146,52 @@ fn an_exit_code_of_still_active_is_still_observed_as_gone() {
 #[test]
 fn visible_windows_alone_get_the_close_request() {
     let windows = [(1, false), (2, true), (3, false), (4, true)];
-    assert_eq!(super::prefer_visible(&windows), vec![2, 4]);
+    assert_eq!(super::visible_targets(&windows), vec![2, 4]);
 }
 
 #[test]
-fn only_hidden_windows_all_get_the_close_request() {
+fn no_close_request_goes_to_a_hidden_helper() {
     let windows = [(1, false), (2, false)];
-    assert_eq!(super::prefer_visible(&windows), vec![1, 2]);
+    assert!(super::visible_targets(&windows).is_empty());
 }
 
 #[test]
 fn no_windows_means_no_targets() {
-    assert!(super::prefer_visible(&[]).is_empty());
+    assert!(super::visible_targets(&[]).is_empty());
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn hidden_message_hosts_are_excluded_at_enumeration_and_dispatch() {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
+
+    let class: Vec<_> = "STATIC".encode_utf16().chain([0]).collect();
+    let helper = unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            null(),
+            WS_POPUP,
+            0,
+            0,
+            100,
+            100,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        )
+    };
+    assert!(!helper.is_null());
+    let pid = ProcessId::from(std::process::id());
+    let token = process_identity::token_for_pid(pid).unwrap().unwrap();
+    let listed = close_targets_for_pid(pid).unwrap();
+    let posted = post_wm_close_if_still_owned(helper as isize, pid, &token);
+    unsafe { DestroyWindow(helper) };
+    assert!(!listed.contains(&(helper as isize)));
+    assert!(
+        !posted.unwrap(),
+        "visibility may change between listing and dispatch"
+    );
 }

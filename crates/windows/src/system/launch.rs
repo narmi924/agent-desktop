@@ -60,6 +60,9 @@ pub(crate) fn launch_app_impl(
         }
         LaunchTarget::Path => {}
     }
+    if !launch_catalog::handled_by_path(id) {
+        return launch_catalog::launch_installed(id, options, parent_deadline, lease);
+    }
     let id = &launch_identifier(id).map_err(before_launch)?;
     validate_launch_options(options).map_err(before_launch)?;
     let deadline = launch_deadline(parent_deadline, options);
@@ -380,6 +383,9 @@ mod launch_lease_isolation_tests;
 
 #[path = "launch_attach.rs"]
 pub(crate) mod launch_attach;
+
+#[path = "launch_catalog.rs"]
+mod launch_catalog;
 
 #[path = "launch_watch.rs"]
 mod launch_watch;

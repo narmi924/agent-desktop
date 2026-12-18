@@ -1,4 +1,6 @@
 mod adapter;
+pub(crate) mod agent_pointer;
+pub(crate) mod app_catalog;
 pub(crate) mod app_ops;
 pub(crate) mod capture;
 pub(crate) mod close;
@@ -24,6 +26,7 @@ pub(crate) mod permissions;
 pub(crate) mod private_directory;
 #[cfg(target_os = "windows")]
 pub(crate) mod private_file;
+pub(crate) mod process_app_id;
 pub(crate) mod process_identity;
 pub(crate) mod process_state;
 pub(crate) mod process_table;

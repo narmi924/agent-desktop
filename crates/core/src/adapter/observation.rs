@@ -36,8 +36,7 @@ pub trait ObservationOps: Send + Sync {
     /// window of its own that the window inventory leaves out. A capture that
     /// returns one records that window on every ref it allocates, so a later
     /// resolve or observation lands on the window that was read rather than on
-    /// another one of the same kind. `None` keeps the surface
-    /// application-owned, which is the answer for a surface with no window.
+    /// another of the same kind. Windowless surfaces stay application-owned.
     fn surface_window(
         &self,
         _app: &AppInfo,
@@ -96,6 +95,8 @@ pub trait ObservationOps: Send + Sync {
     ) -> Result<Vec<WindowInfo>, AdapterError> {
         Err(AdapterError::not_supported("list_windows"))
     }
+
+    super::observation_more::more_observation_ops!();
 
     /// The window `id` names. The default lists every window; an adapter that
     /// can find one window without that scan overrides it.

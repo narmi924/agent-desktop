@@ -24,17 +24,27 @@ use crate::{
     context::CommandContext,
 };
 
+mod clock;
+mod human;
+mod replace;
+
 pub(crate) use crate::typing::keystroke_units;
+use clock::Clock;
+use human::PersonGuard;
 
 pub(crate) fn execute(
     args: TypeArgs,
     interval_ms: u64,
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
+    (tab, mode): (Option<&crate::RefEntry>, super::type_text::PageTypingMode),
 ) -> Result<Value, AppError> {
+    let binding = tab.map(|tab| (tab, mode));
     crate::commands::helpers::validate_post_action_wait(context)?;
     let per_keystroke = context.clone().with_wait_selector(None);
+    let started = Instant::now();
     let units = keystroke_units(&args.text);
+    let steps = human::key_steps(&units, &args.ref_id, context)?;
     let mut clock = Clock {
         interval: Duration::from_millis(interval_ms),
         due: None,
@@ -46,15 +56,61 @@ pub(crate) fn execute(
             .unwrap_or_else(|| default_timeout_ms(unit))
     };
     let mut last = Value::Null;
-    let mut burst: Option<Burst> = None;
-    for (index, unit) in units.iter().enumerate() {
+    let mut person = PersonGuard::new(adapter, context);
+    let replacing = binding.is_some_and(|(_, mode)| mode.replace);
+    let partial = |error: AppError, typed: usize| {
+        if replacing {
+            replace::partial(error, typed, steps.len())
+        } else {
+            after_partial_delivery(error, typed, steps.len())
+        }
+    };
+    let mut burst = if let Some((tab, mode)) = binding
+        && mode.replace
+    {
+        Some(replace::start(&args, tab, adapter, &per_keystroke)?)
+    } else {
+        None
+    };
+    let mut landed_entry = None;
+    for (index, step) in steps.iter().enumerate() {
+        let unit = step.unit.as_str();
         let slot = clock.wait();
-        let request = context
-            .request_base(Action::TypeText(unit.clone()))
+        person
+            .before_key()
+            .map_err(|error| partial(error.into(), index))?;
+        let newline = mode.multiline && matches!(unit, "\r" | "\n" | "\r\n");
+        if replacing
+            && newline
+            && let Some(burst) = &burst
+        {
+            replace::discard_tail(burst, adapter, context)
+                .map_err(|e| replace::partial(e, index, steps.len()))?;
+        }
+        let action = if step.backspace || newline {
+            Action::PressKey(crate::KeyCombo {
+                key: if step.backspace {
+                    "backspace"
+                } else {
+                    "return"
+                }
+                .into(),
+                modifiers: Vec::new(),
+            })
+        } else {
+            Action::TypeText(unit.to_owned())
+        };
+        let mut request = context
+            .request_base(action)
             .with_typing_mode(crate::actions::TypingMode::FixedIntervalUnit);
+        request.delivery.focused_page_typing =
+            binding.is_some() || request.delivery.human.is_some();
         let mut landed = None;
         let delivered = match &burst {
-            Some(burst) => deliver(adapter, burst, request, budget(unit)).map(|_| {
+            Some(burst) => deliver(adapter, burst, request, budget(unit)).map(|result| {
+                if last.is_null() {
+                    last = json!(result);
+                }
                 crate::ref_action::presentation::move_caret(
                     adapter,
                     context,
@@ -69,24 +125,44 @@ pub(crate) fn execute(
                 },
                 adapter,
                 request,
-                &per_keystroke,
+                &in_tab(&per_keystroke, binding.map(|(tab, _)| tab)),
             )
             .map(|(value, handle, entry)| {
                 last = value;
                 landed = Some((handle, entry));
             }),
         };
-        delivered.map_err(|error| after_partial_delivery(error, index, units.len()))?;
+        delivered.map_err(|error| partial(error, index))?;
+        person.key_sent();
+        if replacing
+            && newline
+            && let Some(burst) = &burst
+        {
+            replace::start_line(burst, adapter, context)
+                .map_err(|e| replace::partial(e, index + 1, steps.len()))?;
+        }
+        if let Some(delay) = steps.get(index + 1).and_then(|next| next.delay) {
+            clock.interval = delay;
+        }
         clock.delivered(slot);
         if let Some((handle, entry)) = landed {
-            burst = Some(burst_around(handle, entry));
+            if index + 1 < steps.len() {
+                burst = Some(
+                    burst_around(handle, entry.clone(), adapter, binding.map(|(tab, _)| tab))
+                        .map_err(|error| after_partial_delivery(error, index + 1, steps.len()))?,
+                );
+            }
+            landed_entry = Some(entry);
         }
     }
-    let Some(burst) = burst else {
-        return Ok(with_keystrokes(last, units.len(), interval_ms));
-    };
-    if units.len() > 1 {
-        let expected = expected_final_value(&last, &units);
+    if let Some(burst) = &burst {
+        let expected = if replacing {
+            replace::discard_tail(burst, adapter, context)
+                .map_err(|e| replace::partial(e, units.len(), units.len()))?;
+            Some(args.text)
+        } else {
+            expected_final_value(&last, &units)
+        };
         super::type_text_interval_verify::verify_burst(
             &mut last,
             adapter,
@@ -94,11 +170,16 @@ pub(crate) fn execute(
             expected.as_deref(),
         );
     }
-    let value = with_keystrokes(last, units.len(), interval_ms);
+    let value = with_keystrokes(
+        last,
+        units.len(),
+        human::pace_report(context, interval_ms, started),
+    );
     if context.wait_selector().is_none() {
         return Ok(value);
     }
-    crate::commands::helpers::apply_post_action_wait(value, Some(&burst.entry), adapter, context)
+    let entry = burst.map(|burst| burst.entry).or(landed_entry);
+    crate::commands::helpers::apply_post_action_wait(value, entry.as_ref(), adapter, context)
 }
 
 /// What the field should read once every keystroke has landed, when the first
@@ -112,60 +193,54 @@ fn expected_final_value(first: &Value, units: &[String]) -> Option<String> {
         .then(|| format!("{after_first}{}", units[1..].concat()))
 }
 
-/// Spaces keystrokes an interval apart. The grid slides rather than catching
-/// up: a keystroke that is slow to land, or waits for the interaction lease,
-/// pushes the rest back instead of letting them go out in a rush.
-struct Clock {
-    interval: Duration,
-    due: Option<Instant>,
-}
-
-impl Clock {
-    /// Waits until the next keystroke is due, and returns the slot it goes
-    /// out in. The first keystroke goes at once.
-    fn wait(&mut self) -> Instant {
-        let Some(due) = self.due else {
-            return crate::wait::deadline::now();
-        };
-        if let Some(wait) = due.checked_duration_since(crate::wait::deadline::now()) {
-            crate::wait::deadline::sleep(wait);
-        }
-        due
-    }
-
-    /// Schedules the next keystroke once the one sent in `slot` has landed.
-    fn delivered(&mut self, slot: Instant) {
-        self.due = Some(next_due(slot, crate::wait::deadline::now(), self.interval));
-    }
-}
-
-/// When the keystroke after the one sent in `slot` is due, given that it
-/// landed at `now`: an interval after its slot, or half an interval after it
-/// landed when it landed late, so two keystrokes never land a frame apart.
-fn next_due(slot: Instant, now: Instant, interval: Duration) -> Instant {
-    (slot + interval).max(now + interval / 2)
-}
-
 /// The saved ref, its resolved element and process instance, which every later
 /// keystroke must still reach.
 struct Burst {
     entry: crate::RefEntry,
     handle: crate::NativeHandle,
     process: Option<crate::ProcessIdentity>,
+    tab: Option<(crate::NativeHandle, String)>,
 }
 
-fn burst_around(handle: crate::NativeHandle, entry: crate::RefEntry) -> Burst {
+/// The context a keystroke dispatches under: scoped to the captured selected
+/// tab when there is one, so dispatch confirms that tab is still in front.
+fn in_tab(context: &CommandContext, tab: Option<&crate::RefEntry>) -> CommandContext {
+    match tab {
+        Some(tab) => context.clone().with_selected_tab(tab.clone(), None),
+        None => context.clone(),
+    }
+}
+
+fn burst_around(
+    handle: crate::NativeHandle,
+    entry: crate::RefEntry,
+    adapter: &dyn PlatformAdapter,
+    selected_tab: Option<&crate::RefEntry>,
+) -> Result<Burst, AppError> {
     let process = entry
         .process
         .process_instance
         .as_deref()
         .filter(|instance| !instance.is_empty())
         .map(|instance| crate::ProcessIdentity::new(entry.process.pid, instance));
-    Burst {
+    let tab = selected_tab
+        .map(|tab| -> Result<_, AppError> {
+            let id = tab
+                .identity
+                .retained_object
+                .as_ref()
+                .filter(|s| s.starts_with("tab-instance:"))
+                .ok_or_else(|| AdapterError::stale_ref_because("Cannot retain the selected tab"))?;
+            let handle = adapter.resolve_locator_anchor(tab, None, crate::Deadline::standard()?)?;
+            Ok((handle, id.clone()))
+        })
+        .transpose()?;
+    Ok(Burst {
         entry,
         handle,
         process,
-    }
+        tab,
+    })
 }
 
 fn deliver(
@@ -177,6 +252,18 @@ fn deliver(
     let deadline = crate::Deadline::after(timeout_ms)?;
     let lease = adapter.acquire_interaction_lease(deadline)?;
     confirm_target(adapter, burst, &request, deadline)?;
+    if let Some((tab, id)) = &burst.tab {
+        let live = adapter.get_live_element(tab, deadline)?;
+        if live.identity.identifiers.retained_object() != Some(id.as_str())
+            || !live.state.states.iter().any(|s| s == "selected")
+        {
+            return Err(
+                AdapterError::stale_ref_because("The selected tab changed during typing")
+                    .with_disposition(DeliverySemantics::not_delivered())
+                    .into(),
+            );
+        }
+    }
     let request = match &burst.process {
         Some(process) => request.with_expected_process(process.clone()),
         None => request,
@@ -224,10 +311,14 @@ fn after_partial_delivery(error: AppError, typed: usize, total: usize) -> AppErr
     )
 }
 
-fn with_keystrokes(mut value: Value, keystrokes: usize, interval_ms: u64) -> Value {
+fn with_keystrokes(
+    mut value: Value,
+    keystrokes: usize,
+    (key, pace): (&'static str, Value),
+) -> Value {
     if let Some(object) = value.as_object_mut() {
         object.insert("keystrokes".into(), json!(keystrokes));
-        object.insert("interval_ms".into(), json!(interval_ms));
+        object.insert(key.into(), pace);
     }
     value
 }

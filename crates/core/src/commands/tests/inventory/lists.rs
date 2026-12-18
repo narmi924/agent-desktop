@@ -14,6 +14,7 @@ fn list_apps_of(data: Value) -> Value {
     let args = list_apps::ListAppsArgs {
         app: None,
         timeout_ms: None,
+        installed: false,
     };
     list_apps::execute(args, &Stub::with(data)).unwrap()
 }

@@ -1,5 +1,6 @@
 use crate::Point;
 use crate::actions::action::Action;
+use crate::actions::action_delivery::ActionDelivery;
 use crate::actions::interaction_policy::InteractionPolicy;
 use crate::actions::typing_mode::TypingMode;
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,8 @@ pub struct ActionRequest {
     pub(crate) verified_point: Option<Point>,
     #[serde(skip)]
     pub(crate) expected_process: Option<crate::ProcessIdentity>,
+    #[serde(skip)]
+    pub(crate) delivery: ActionDelivery,
     #[serde(skip)]
     pub typing_mode: TypingMode,
 }
@@ -31,6 +34,7 @@ impl ActionRequest {
             timeout_ms: None,
             verified_point: None,
             expected_process: None,
+            delivery: ActionDelivery::default(),
             typing_mode: TypingMode::default(),
         }
     }
@@ -42,6 +46,7 @@ impl ActionRequest {
             timeout_ms: None,
             verified_point: None,
             expected_process: None,
+            delivery: ActionDelivery::default(),
             typing_mode: TypingMode::default(),
         }
     }
@@ -53,6 +58,7 @@ impl ActionRequest {
             timeout_ms: None,
             verified_point: None,
             expected_process: None,
+            delivery: ActionDelivery::default(),
             typing_mode: TypingMode::default(),
         }
     }
@@ -75,6 +81,18 @@ impl ActionRequest {
     pub fn with_expected_process(mut self, process: crate::ProcessIdentity) -> Self {
         self.expected_process = Some(process);
         self
+    }
+
+    pub fn focused_page_typing(&self) -> bool {
+        self.delivery.focused_page_typing
+    }
+
+    pub fn scroll_by_viewport(&self) -> bool {
+        self.delivery.scroll_by_viewport
+    }
+
+    pub fn human(&self) -> Option<crate::HumanInput> {
+        self.delivery.human
     }
 
     pub fn verified_point(&self) -> Option<&Point> {

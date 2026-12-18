@@ -13,7 +13,7 @@ pub(crate) const DESCRIPTION: u8 = 0b100;
 /// The identity fields capture and resolution both compare: role plus whichever
 /// of native identifier, stable name and description an element records.
 /// Mutable values and bounds are never identity.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct FullPredicate<'a> {
     pub(crate) role: &'a str,
     pub(crate) native_id: Option<&'a ElementIdentifier>,

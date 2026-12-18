@@ -43,6 +43,59 @@ fn the_filter_excludes_invisible_zero_sized_cloaked_and_tool_windows() {
     }));
 }
 
+#[cfg(target_os = "windows")]
+#[test]
+fn an_owned_popup_names_only_its_disabled_document() {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, WS_DISABLED, WS_POPUP,
+    };
+
+    let class: Vec<_> = "STATIC".encode_utf16().chain([0]).collect();
+    let create = |parent, style| {
+        let handle = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                null(),
+                WS_POPUP | style,
+                0,
+                0,
+                80,
+                60,
+                parent,
+                null_mut(),
+                null_mut(),
+                null(),
+            )
+        };
+        assert!(!handle.is_null());
+        handle
+    };
+    let document = create(null_mut(), WS_DISABLED);
+    let other = create(null_mut(), 0);
+    let dialog = create(document, 0);
+    let inspect = |hwnd| {
+        listing(window_info_from(
+            super::super::window_enum::describe(hwnd),
+            "",
+            identity_facts(hwnd).unwrap(),
+            false,
+        ))
+    };
+    let (parent, sibling, popup) = (inspect(document), inspect(other), inspect(dialog));
+    unsafe {
+        DestroyWindow(dialog);
+        DestroyWindow(other);
+        DestroyWindow(document);
+    }
+    assert_eq!(parent.enabled, Some(false));
+    assert_eq!(sibling.enabled, Some(true));
+    assert_eq!(sibling.owner_window, None);
+    assert_eq!(popup.owner_window, Some(parent.info.id));
+    assert_eq!(popup.enabled, Some(true));
+}
+
 #[test]
 fn the_window_id_is_the_hwnd_with_the_w_prefix() {
     let parsed = parse_handle("w-1000");

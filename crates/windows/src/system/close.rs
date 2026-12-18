@@ -105,7 +105,7 @@ fn graceful_close(
     }
 }
 
-/// Posts the close request to every owned window, reporting whether any of
+/// Posts the close request to every visible owned window, reporting whether any of
 /// them actually received it.
 ///
 /// A multi-window app only closes when the request reaches the window that
@@ -181,7 +181,7 @@ fn windowless_graceful_fallback(
     )
     .with_details(serde_json::json!({ "pid": u32::from(pid) }))
     .with_suggestion(format!(
-        "Retry with --force to terminate pid {pid} without WM_CLOSE"
+        "Restore a window of pid {pid} first. Only use --force if losing unsaved work is acceptable."
     ))
     .with_disposition(DeliverySemantics::not_delivered()))
 }
@@ -277,9 +277,8 @@ pub(crate) fn process_observed_gone(pid: ProcessId, instance: &str) -> Result<bo
 /// The windows a graceful close should reach: the process's visible top-level
 /// windows, the ones a user's click on Close reaches. Hidden toolkit and
 /// input-method helper windows are not the app's UI, and a close request sent
-/// to them can stop the app from shutting down. A process whose windows are
-/// all hidden, such as an app parked in the tray, has no visible window to
-/// ask, so its hidden windows get the request instead.
+/// to them can break the tray icon that restores a hidden app. A tray-only
+/// process has no safe window to ask.
 #[cfg(target_os = "windows")]
 fn close_targets_for_pid(pid: ProcessId) -> Result<Vec<isize>, AdapterError> {
     let mut windows = Vec::new();
@@ -289,20 +288,16 @@ fn close_targets_for_pid(pid: ProcessId) -> Result<Vec<isize>, AdapterError> {
         }
         true
     })?;
-    Ok(prefer_visible(&windows))
+    Ok(visible_targets(&windows))
 }
 
 #[cfg(any(test, target_os = "windows"))]
-fn prefer_visible(windows: &[(isize, bool)]) -> Vec<isize> {
-    let visible: Vec<isize> = windows
+fn visible_targets(windows: &[(isize, bool)]) -> Vec<isize> {
+    windows
         .iter()
         .filter(|(_, visible)| *visible)
         .map(|(handle, _)| *handle)
-        .collect();
-    if visible.is_empty() {
-        return windows.iter().map(|(handle, _)| *handle).collect();
-    }
-    visible
+        .collect()
 }
 
 #[cfg(target_os = "windows")]
@@ -313,13 +308,14 @@ fn post_wm_close_if_still_owned(
     pid: ProcessId,
     instance: &str,
 ) -> Result<bool, AdapterError> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindowVisible, PostMessageW, WM_CLOSE};
 
     let hwnd = hwnd as super::window::window_enum::WindowHandle;
     if super::window::frame_identity::application_pid(hwnd) != Some(pid) {
         return Ok(false);
     }
-    if !process_identity::matches_instance(pid, instance)? {
+    if !process_identity::matches_instance(pid, instance)? || unsafe { IsWindowVisible(hwnd) } == 0
+    {
         return Ok(false);
     }
     let posted = unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };

@@ -1,9 +1,7 @@
 use agent_desktop_core::{
-    AccessibilityNode, AdapterError, ClipboardContent, ClipboardFormat, Deadline, DragParams,
-    ElementState, InputOps, InteractionLease, InteractionPolicy, LiveElement, MouseEvent,
-    NativeHandle, ObservationOps, ObservationRequest, ObservationRoot, OperationReport,
-    ProcessIdentity, Rect, RefEntry, SnapshotSurface, SurfaceInfo, TreeOptions, WindowFilter,
-    WindowInfo,
+    AccessibilityNode, AdapterError, Deadline, ElementState, LiveElement, NativeHandle,
+    ObservationOps, ObservationRequest, ObservationRoot, ProcessIdentity, Rect, RefEntry,
+    SnapshotSurface, SurfaceInfo, TreeOptions, WindowFilter, WindowInfo,
 };
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -165,6 +163,14 @@ impl ObservationOps for WindowsAdapter {
         crate::tree::text_selection::get_text_selection(handle, deadline)
     }
 
+    fn get_selected_text(
+        &self,
+        handle: &NativeHandle,
+        deadline: Deadline,
+    ) -> Result<Option<String>, AdapterError> {
+        crate::tree::text_selection::get_selected_text(handle, deadline)
+    }
+
     fn get_insertion_caret(
         &self,
         handle: &NativeHandle,
@@ -237,6 +243,21 @@ impl ObservationOps for WindowsAdapter {
         crate::tree::hit_test::hit_test_impl(handle, point, deadline)
     }
 
+    #[cfg(target_os = "windows")]
+    fn recognition_languages(&self, _deadline: Deadline) -> Result<Vec<String>, AdapterError> {
+        crate::system::capture::ocr::languages()
+    }
+
+    #[cfg(target_os = "windows")]
+    fn recognize_text(
+        &self,
+        png: &[u8],
+        passes: &[agent_desktop_core::OcrPass],
+        deadline: Deadline,
+    ) -> Result<Vec<agent_desktop_core::OcrReading>, AdapterError> {
+        crate::system::capture::ocr::recognize(png, passes, deadline)
+    }
+
     fn list_windows(
         &self,
         filter: &WindowFilter,
@@ -245,12 +266,34 @@ impl ObservationOps for WindowsAdapter {
         crate::system::window::window_ops::list_windows_live(filter, deadline)
     }
 
+    #[cfg(target_os = "windows")]
+    fn window_listings(
+        &self,
+        filter: &WindowFilter,
+        deadline: Deadline,
+    ) -> Result<Vec<agent_desktop_core::WindowListing>, AdapterError> {
+        self.list_windows(filter, deadline)?
+            .into_iter()
+            .map(|info| {
+                deadline.ensure_remaining()?;
+                Ok(crate::system::window::window_ops::listing(info))
+            })
+            .collect()
+    }
+
     fn query_app_inventory(
         &self,
         query: agent_desktop_core::AppInventoryQuery<'_>,
         deadline: Deadline,
     ) -> Result<agent_desktop_core::AppInventory, AdapterError> {
         Ok(query.answer(crate::system::app_ops::list_apps_live(deadline)?))
+    }
+
+    fn list_installed_apps(
+        &self,
+        deadline: Deadline,
+    ) -> Result<Vec<agent_desktop_core::InstalledApp>, AdapterError> {
+        crate::system::app_catalog::installed_apps(deadline)
     }
 
     /// The per-process surface inventory. Window-backed surfaces carry the
@@ -279,58 +322,5 @@ impl ObservationOps for WindowsAdapter {
     ) -> Result<WindowInfo, AdapterError> {
         crate::system::shell::shell_surface::resolve_surface(surface, deadline)?
             .ok_or_else(|| crate::system::shell::shell_surface::not_open_error(surface))
-    }
-}
-impl InputOps for WindowsAdapter {
-    fn mouse_event(
-        &self,
-        event: MouseEvent,
-        lease: &InteractionLease,
-    ) -> Result<OperationReport, AdapterError> {
-        let report = OperationReport::pointer_dispatched(&event, false);
-        crate::input::mouse::synthesize_mouse(event, lease.deadline())?;
-        Ok(report)
-    }
-
-    fn mouse_click_for_window(
-        &self,
-        window_id: &str,
-        event: MouseEvent,
-        policy: InteractionPolicy,
-        lease: &InteractionLease,
-    ) -> Result<OperationReport, AdapterError> {
-        crate::actions::window_click::click_window(window_id, event, policy, lease.deadline())
-    }
-
-    fn drag(
-        &self,
-        params: DragParams,
-        lease: &InteractionLease,
-    ) -> Result<OperationReport, AdapterError> {
-        let report = OperationReport::drag_dispatched(&params);
-        crate::input::drag::synthesize_drag(params, lease.deadline())?;
-        Ok(report)
-    }
-
-    fn clear_clipboard(&self, lease: &InteractionLease) -> Result<OperationReport, AdapterError> {
-        crate::input::clipboard::clear(lease.deadline())?;
-        Ok(OperationReport::clipboard_written("clipboard-clear", false))
-    }
-
-    fn get_clipboard_content(
-        &self,
-        format: ClipboardFormat,
-        deadline: Deadline,
-    ) -> Result<Option<ClipboardContent>, AdapterError> {
-        crate::input::clipboard::get_clipboard_content(format, deadline)
-    }
-
-    fn set_clipboard_content(
-        &self,
-        content: &ClipboardContent,
-        lease: &InteractionLease,
-    ) -> Result<OperationReport, AdapterError> {
-        crate::input::clipboard::set_content(content, lease.deadline())?;
-        Ok(OperationReport::clipboard_written("clipboard-set", false))
     }
 }

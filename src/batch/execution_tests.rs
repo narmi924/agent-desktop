@@ -7,8 +7,10 @@ use serde_json::json;
 
 use super::*;
 
+#[derive(Default)]
 struct CountingAdapter {
     clears: AtomicUsize,
+    takes_foreground: bool,
 }
 
 impl agent_desktop_core::ObservationOps for CountingAdapter {}
@@ -20,10 +22,14 @@ impl agent_desktop_core::InputOps for CountingAdapter {
         _lease: &InteractionLease,
     ) -> Result<agent_desktop_core::OperationReport, AdapterError> {
         self.clears.fetch_add(1, Ordering::SeqCst);
-        Ok(agent_desktop_core::OperationReport::delivered_unverified(
+        let mut report = agent_desktop_core::OperationReport::delivered_unverified(
             "test",
             agent_desktop_core::OperationTarget::Clipboard,
-        ))
+        );
+        if self.takes_foreground {
+            report.result.details = Some(json!({ "foreground": { "outcome": "taken" } }));
+        }
+        Ok(report)
     }
 }
 
@@ -45,15 +51,32 @@ fn args(commands: Value, timeout_ms: u64) -> BatchArgs {
     }
 }
 
-fn adapter() -> CountingAdapter {
-    CountingAdapter {
-        clears: AtomicUsize::new(0),
-    }
+#[test]
+fn foreground_taken_stops_before_the_next_batch_entry() {
+    let adapter = CountingAdapter {
+        takes_foreground: true,
+        ..CountingAdapter::default()
+    };
+    let clear = json!({"command": "clipboard-clear", "args": {}});
+    let output = execute(
+        args(json!([clear, clear]), 60_000),
+        &adapter,
+        &PermissionReport::default(),
+        &CommandContext::default().with_headed(true),
+    )
+    .unwrap();
+    assert_eq!(adapter.clears.load(Ordering::SeqCst), 1);
+    assert_eq!(output["results"][0]["ok"], true);
+    assert_eq!(
+        output["stopped"],
+        json!({"reason":"foreground_taken","index":0})
+    );
+    assert_eq!(output["not_started_entries"], 1);
 }
 
 #[test]
 fn validates_every_entry_before_the_first_side_effect() {
-    let adapter = adapter();
+    let adapter = CountingAdapter::default();
     for commands in [
         json!([
             {"command": "clipboard-clear", "args": {}},
@@ -99,7 +122,7 @@ fn validates_every_entry_before_the_first_side_effect() {
 
 #[test]
 fn dispatches_each_entry_at_most_once() {
-    let adapter = adapter();
+    let adapter = CountingAdapter::default();
     let output = execute(
         args(json!([{"command": "clipboard-clear", "args": {}}]), 60_000),
         &adapter,
@@ -118,7 +141,7 @@ fn dispatches_each_entry_at_most_once() {
 
 #[test]
 fn a_multi_step_batch_dispatches_every_entry_in_order() {
-    let adapter = adapter();
+    let adapter = CountingAdapter::default();
     let output = execute(
         args(
             json!([
@@ -153,7 +176,7 @@ fn a_multi_step_batch_dispatches_every_entry_in_order() {
 
 #[test]
 fn a_session_keeps_every_entry_of_a_multi_step_batch_running() {
-    let adapter = adapter();
+    let adapter = CountingAdapter::default();
     let session = agent_desktop_core::session::new_session_id();
     let context = CommandContext::new(Some(session), None, false)
         .expect("a session context")
@@ -182,7 +205,7 @@ fn a_session_keeps_every_entry_of_a_multi_step_batch_running() {
 
 #[test]
 fn a_session_entry_leaves_the_entries_after_it_running() {
-    let adapter = adapter();
+    let adapter = CountingAdapter::default();
     let session = agent_desktop_core::session::new_session_id();
     let context = CommandContext::new(Some(session.clone()), None, false)
         .expect("a session context")
@@ -213,7 +236,7 @@ fn a_session_entry_leaves_the_entries_after_it_running() {
 
 #[test]
 fn expired_batch_never_starts_the_entry() {
-    let adapter = adapter();
+    let adapter = CountingAdapter::default();
     let output = execute(
         args(json!([{"command": "clipboard-clear", "args": {}}]), 0),
         &adapter,
@@ -240,7 +263,7 @@ fn expired_batch_never_starts_the_entry() {
 
 #[test]
 fn baseline_failure_prevents_the_producer_action() {
-    let adapter = adapter();
+    let adapter = CountingAdapter::default();
     let output = execute(
         args(
             json!([
@@ -270,7 +293,7 @@ fn baseline_failure_prevents_the_producer_action() {
 
 #[test]
 fn entry_count_and_output_are_bounded() {
-    let adapter = adapter();
+    let adapter = CountingAdapter::default();
     let input_error = execute(
         BatchArgs {
             commands_json: " ".repeat(MAX_BATCH_JSON_BYTES + 1),
@@ -366,7 +389,7 @@ fn inherited_batch_deadline_bounds_slow_non_action_command() {
 fn inherited_batch_deadline_caps_sleep_without_variant_rewriting() {
     let output = execute(
         args(json!([{"command": "wait", "args": {"ms": 5_000}}]), 25),
-        &adapter(),
+        &CountingAdapter::default(),
         &PermissionReport::default(),
         &CommandContext::default(),
     )

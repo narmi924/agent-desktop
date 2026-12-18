@@ -12,6 +12,16 @@ fn requires_permission_report(cmd: &Commands) -> bool {
     !permission_scope(cmd).is_empty()
 }
 
+fn click(ref_id: &str) -> Commands {
+    Commands::Click(crate::cli_args::actions::ClickArgs {
+        target: RefArgs {
+            ref_id: ref_id.into(),
+            timeout_ms: 5000,
+        },
+        selected_tab: None,
+    })
+}
+
 #[test]
 fn permission_report_is_collected_only_for_permission_consumers() {
     let status = Commands::Status;
@@ -43,6 +53,7 @@ fn unknown_permission_does_not_mask_platform_errors() {
         },
         screen: None,
         output_path: None,
+        region: None,
     });
 
     assert!(preflight(&command, &report).is_ok());
@@ -64,6 +75,7 @@ fn screen_recording_denial_is_preflighted() {
         },
         screen: None,
         output_path: None,
+        region: None,
     });
 
     let err = preflight(&command, &report).expect_err("denied screen capture fails");
@@ -80,10 +92,7 @@ fn accessibility_denial_is_preflighted_for_ax_commands() {
         screen_recording: PermissionState::Granted,
         automation: PermissionState::NotRequired,
     };
-    let command = Commands::Click(crate::cli_args::RefArgs {
-        ref_id: VALID_REF_ID.into(),
-        timeout_ms: 5000,
-    });
+    let command = click(VALID_REF_ID);
 
     let err = preflight(&command, &report).expect_err("denied accessibility fails");
 
@@ -93,10 +102,7 @@ fn accessibility_denial_is_preflighted_for_ax_commands() {
 
 #[test]
 fn invalid_ref_args_are_rejected_before_permission_preflight() {
-    let command = Commands::Click(RefArgs {
-        ref_id: "bad-ref".into(),
-        timeout_ms: 5000,
-    });
+    let command = click("bad-ref");
 
     let err = validate_args(&command).expect_err("invalid ref fails first");
 
@@ -187,16 +193,16 @@ fn trace_show_passes_preflight_with_permissions_denied() {
 
 #[test]
 fn a_multi_agent_desktop_action_needs_an_agent_id_on_every_platform() {
-    let click = Commands::Click(RefArgs {
-        ref_id: VALID_REF_ID.into(),
-        timeout_ms: 5000,
-    });
+    let click = click(VALID_REF_ID);
 
     assert!(agent_id_missing(&click, true, None));
     assert!(!agent_id_missing(&click, true, Some("agent-a")));
     assert!(!agent_id_missing(&click, false, None));
     assert!(!agent_id_missing(&Commands::Status, true, None));
 }
+
+#[path = "input_tests.rs"]
+mod input;
 
 fn denied_report() -> PermissionReport {
     PermissionReport {

@@ -121,7 +121,7 @@ pub(crate) fn with_progress(
         .with_disposition(disposition)
 }
 
-fn post_events(events: &[KeyboardInputEvent]) -> Result<(), AdapterError> {
+pub(super) fn post_events(events: &[KeyboardInputEvent]) -> Result<(), AdapterError> {
     let submitted = u32::try_from(events.len()).unwrap_or(u32::MAX);
     let posted = post_keyboard_inputs(events);
     if posted.accepted == submitted {

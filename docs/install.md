@@ -84,6 +84,6 @@ Keys need XTEST on X11, and on Wayland either GNOME Mutter RemoteDesktop or a co
 
 **Windows.** `list-surfaces` lists each process's `window`, `focused`, `sheet`, and `menu` surfaces. `snapshot --surface` also reads `taskbar`, `system-tray`, `system-tray-overflow`, `start-menu`, and `action-center` without `--app`. `quick-settings` returns `PLATFORM_NOT_SUPPORTED` and names `action-center` as the surface that carries those controls.
 
-`launch` takes an absolute path, a bare name under System32 or the Windows directory, a name registered under the `App Paths` registry key (`chrome`, `wordpad`), or the application user model id of a packaged app, with or without `.exe`. It does not resolve a display name such as "Google Chrome". Use `list-apps` to find a running app.
+`launch` takes an absolute path, a bare name under System32 or the Windows directory, a name registered under the `App Paths` registry key (`chrome`, `wordpad`), the application user model id of a packaged app, with or without `.exe`, or the name or id of an installed app that `list-apps --installed` lists, such as "Google Chrome" or "计算器". Use `list-apps` to find a running app.
 
 **Linux.** Semantic actions work on X11 and Wayland. On Wayland, app pointer input returns `ACTION_NOT_SUPPORTED`, and window control is refused for native windows.

@@ -11,9 +11,12 @@ pub(crate) mod cursor_overlay_motion;
 pub(crate) mod cursor_overlay_style;
 pub(crate) mod drag;
 pub(crate) mod drag_target;
+pub(crate) mod file_drop;
 pub(crate) mod interaction;
 pub(crate) mod mouse_wheel;
 pub(crate) mod notifications;
+pub(crate) mod ocr;
+pub(crate) mod page_choice;
 pub(crate) mod point;
 pub(crate) mod sandbox;
 pub(crate) mod session;
@@ -23,6 +26,7 @@ pub(crate) mod snapshot_tree;
 pub(crate) mod stdin;
 pub(crate) mod system;
 pub(crate) mod trace;
+pub(crate) mod type_entry;
 pub(crate) mod wait_core;
 
 pub(crate) use snapshot::SnapshotArgs;
@@ -245,6 +249,12 @@ pub(crate) struct ScreenshotArgs {
     pub screen: Option<usize>,
     #[arg(value_name = "PATH", help = "Save to file instead of returning base64")]
     pub output_path: Option<std::path::PathBuf>,
+    #[arg(
+        long,
+        help = "Windows: return only x,y,width,height in captured pixels"
+    )]
+    #[serde(default)]
+    pub region: Option<String>,
 }
 
 #[derive(Parser, Debug, Deserialize)]
@@ -258,7 +268,7 @@ pub(crate) struct GetArgs {
     #[arg(
         long,
         default_value = "text",
-        help = "Property: text (what a person reads: content for text-bearing roles, otherwise the name), value, title, bounds, role, states, url (a link's destination)"
+        help = "Property: text (what a person reads: content for text-bearing roles, otherwise the name), value, title, bounds, role, states, url (a link's destination), selection (the text selected inside the element, or null)"
     )]
     #[serde(default = "default_get_property")]
     pub property: String,

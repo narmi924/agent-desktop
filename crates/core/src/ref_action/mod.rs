@@ -10,6 +10,7 @@ use crate::refs::{RefEntry, ref_landing::RefLanding};
 use crate::{AdapterError, AppError, actionability};
 use serde_json::json;
 
+pub(crate) mod page;
 pub(crate) mod post_release;
 pub(crate) mod presentation;
 pub(crate) mod ref_action_actionability;
@@ -141,6 +142,7 @@ pub(crate) fn dispatch_resolved_landing(
                 }
             };
             phase = DispatchPhase::AfterScroll;
+            let recovered = page::selected_tab::after_scroll(&target, recovered)?;
             handle = match recovered {
                 Some(handle) => handle,
                 None => {
@@ -178,6 +180,7 @@ pub(crate) fn dispatch_resolved_landing(
     let presentation_action = request.action.clone();
     let ripples = presentation::effect_ripples(&final_target, &presentation_action);
     presentation::before_dispatch(&final_target, &preflight, &presentation_action, lease);
+    page::selected_tab::check(&target)?;
     let (dispatch_result, witness, front) =
         post_release::dispatch_deferred(final_target.adapter, final_target.handle, request, lease);
     let mut preflight = preflight;

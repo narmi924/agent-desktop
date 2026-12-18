@@ -58,10 +58,17 @@ pub(crate) fn dispatch_with_batch(
     permission_report: &PermissionReport,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
+    crate::command_policy::refuse_input_while_locked(&cmd, context.is_headed(), adapter)?;
     let read_only = !cmd.is_mutating();
     let stdin = crate::cli_args::stdin::input(&mut cmd).is_some();
+    let mark = if read_only {
+        None
+    } else {
+        commands::action_guard::before_mutation(adapter, context)?
+    };
     let result = dispatch_command(cmd, batch, adapter, permission_report, context)
-        .map_err(|error| settle_then_explain(adapter, error, read_only));
+        .map_err(|error| settle_then_explain(adapter, error, read_only))
+        .map(|value| commands::action_guard::after_mutation(value, mark, context));
     crate::cli_args::stdin::redact_result(result, stdin)
 }
 
@@ -112,9 +119,11 @@ fn dispatch_command(
         Commands::Snapshot(args) => observation::snapshot(args, adapter, context),
         Commands::Find(args) => observation::find(args, adapter, context),
         Commands::Screenshot(args) => observation::screenshot(args, adapter),
+        Commands::Ocr(args) => observation::ocr(args, adapter, context),
         Commands::Get(args) => observation::get(args, adapter, context),
         Commands::Is(args) => observation::is(args, adapter, context),
-        Commands::Click(args) => interaction::ref_action(args, Action::Click, adapter, context),
+        Commands::Click(args) => interaction::click(args, adapter, context),
+        Commands::PageOption(args) => interaction::page_option(args, adapter, context),
         Commands::DoubleClick(args) => {
             interaction::ref_action(args, Action::DoubleClick, adapter, context)
         }
@@ -145,6 +154,7 @@ fn dispatch_command(
         Commands::KeyUp(args) => keyboard_mouse::key_up(args, adapter),
         Commands::Hover(args) => keyboard_mouse::hover(args, adapter, context),
         Commands::Drag(args) => keyboard_mouse::drag(args, adapter, context),
+        Commands::DropFiles(args) => keyboard_mouse::drop_files(args, adapter, context),
         Commands::MouseMove(args) => keyboard_mouse::mouse_move(args, adapter, context),
         Commands::MouseClick(args) => keyboard_mouse::mouse_click(args, adapter, context),
         Commands::MouseDown(args) => {
@@ -184,6 +194,7 @@ fn dispatch_command(
         Commands::ClipboardClear => {
             commands::clipboard_clear::execute(adapter, context.physical_input_policy())
         }
+        Commands::RestoreCursor => commands::restore_cursor::execute(adapter),
         Commands::Wait(args) => system::wait(args, adapter, context),
         Commands::Status => {
             commands::status::execute_with_report_with_context(adapter, permission_report, context)

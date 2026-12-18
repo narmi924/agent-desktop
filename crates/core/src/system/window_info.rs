@@ -17,6 +17,27 @@ pub struct WindowInfo {
     pub state: WindowState,
 }
 
+/// Live relationships for list-windows, separate from stored window identity.
+#[derive(Debug, Serialize)]
+pub struct WindowListing {
+    #[serde(flatten)]
+    pub info: WindowInfo,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_window: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+impl From<WindowInfo> for WindowListing {
+    fn from(info: WindowInfo) -> Self {
+        Self {
+            info,
+            owner_window: None,
+            enabled: None,
+        }
+    }
+}
+
 impl WindowInfo {
     /// Identifies an app's process instead of one of its windows, for an app
     /// observed from its application root because it has no window.

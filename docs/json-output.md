@@ -63,6 +63,8 @@ recovery strategy from `recovery.strategy` only when `disposition.retry` is
 `safe`; command strings from older envelopes must not be executed blindly.
 The removed `retry_command` field has no compatibility alias.
 
+Windows snapshot nodes for tabs can include `tab_instance`, an opaque identity valid within the owning window and process instance. Compare it across observations of that window. Use the snapshot-qualified ref to perform an action.
+
 ## Sandbox results
 
 `sandbox install` returns `data: {"providers": [...]}` and `sandbox list` returns `data: {"sandboxes": [...]}`. An entry has `name`, `state`, and `message`, with `next` when a further action is available; a sandbox entry, and the `data` of a single sandbox command, also carry `provider`. Provider-specific fields may appear beside these. `sandbox install <provider>` returns that entry as `data`. A build that includes no providers returns an empty `providers` array, and a command that names a provider fails with `INVALID_ARGS`. States are `unavailable`, `missing`, `ready`, `working`, `needs_setup`, `running`, `stopped`, and `broken`.
@@ -76,6 +78,8 @@ A `sandbox create` that times out, or whose provider ends without a readable rep
 `sandbox exec` passes the guest command's stdout and exit status through unchanged instead of adding an envelope; the guest's stderr is not passed through and the guest receives no stdin, so a guest command that reads `--stdin` gets empty input. A provider failure returns a host error envelope instead. agent-desktop reads at most 8 MiB from each of the guest's output streams; a command that prints more fails with `ACTION_FAILED`, so write large output to a file in the guest. A guest command that runs longer than 300 seconds fails with `TIMEOUT`. The host's session and agent id never reach the guest: the flags are refused before `sandbox exec`, and `AGENT_DESKTOP_SESSION` and `AGENT_DESKTOP_AGENT_ID` are not passed on. Give the guest command its own `--session` after `--`.
 
 ## Window bounds
+
+On Windows, `list-windows` includes `enabled` when the window can be checked. A popup's `owner_window` names its immediate owner when both are in the same process. Match the process instance as well as the window id across reads.
 
 `list-windows` `bounds`, the rectangle `move-window` and `resize-window` read back, and the window rectangle used to place nodes all name one rectangle: the area the application draws. On Linux that is the window's X client rectangle in screen pixels, less any client-side shadow the toolkit publishes in `_GTK_FRAME_EXTENTS`. It never includes the window manager's title bar or border, and it is in device pixels, not the toolkit's logical units. A window with no single X client falls back to the toolkit's own extents, less the shadow that every candidate client agrees on. A native Wayland window whose toolkit reports only window-local extents (such as GTK4) has no `bounds`; toolkits that report global positions still report their own extents.
 
@@ -199,6 +203,57 @@ When a ref action returns `delivery_uncertain` with a post-action wait selector,
 | `observation_failed` | A terminal read error stopped observation; inspect `last_observation_error`. |
 | `timed_out` | The wait budget expired without observing the expected state, including when transient read errors persisted through the last poll. `last_observation_error` may hold the last error. |
 | `identity_unavailable` | The ref has no usable process generation, so observation was skipped. |
+
+## Action receipts
+
+`--expect-file PATH` on a mutating command adds `data.receipt`. It is omitted otherwise.
+
+| Field | Meaning |
+| --- | --- |
+| `verified` | Whether every check passed. A `false` is not an error, and the action's own result stands. |
+| `checks[].kind` | `file_changed`. |
+| `checks[].path` | The file named by `--expect-file`. |
+| `checks[].exists` | Whether it exists when the wait ended. |
+| `checks[].size` | Its size in bytes, when it exists. |
+| `checks[].changed` | Whether it was created or its size or modified time differs from before the action. |
+
+## Foreground during headless actions
+
+On Windows, a ref action without `--headed` disables implicit focus. Some applications activate their own window when a value changes or a button is pressed. When a window of the target's process holds the foreground once the action returns, agent-desktop asks Windows to return to the previous window without sending any input and adds `details.foreground` to the result, or to the error of an action that failed after it was sent:
+
+```json
+"foreground": {
+  "outcome": "restored",
+  "taken_by": { "window_id": "w-3934710", "pid": 18044 },
+  "returned_to": { "window_id": "w-1771212", "pid": 9020 },
+  "away_ms": 41
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `outcome` | `restored` when the previous window is in front again, `taken` when the target's window stayed in front. |
+| `taken_by` | The target's window that took the foreground: its `list-windows` id and process id. |
+| `returned_to` | The window put back in front, with `restored` only. |
+| `away_ms` | At most how long the previous window was out of the foreground, counted from the start of the action, with `restored` only. |
+| `reason` | Why the foreground stayed with the target, with `taken` only: `cursor_on_target` (the pointer is over a window of the target and moved during the action, or was over one already, so the user may have clicked it), `no_previous_window`, `previous_window_gone`, or `return_refused` (the previous window did not respond or Windows declined activation). |
+
+The field is omitted when the target did not take the foreground, when the window in front already belonged to the target's process, for `--headed` actions, and for `press`, which may focus its target. The foreground is read once when the action returns, so an action that moved nothing waits for nothing. After a return it is read once more 30 ms later, in case the application activates itself again. An application that activates itself later than that keeps the foreground. On macOS and Linux the field is never present.
+
+A batch stops after an entry with `outcome: "taken"` and reports `stopped.reason: "foreground_taken"` with that entry's index. Its result retains the action's delivery status.
+
+`mouse-click --post` reports `details.foreground` the same way. A posted click reaches the application after the command has posted it, so the foreground is watched for up to 200 ms after posting; the watch ends as soon as a window of the target's process takes the foreground, and is skipped when that process already holds it.
+
+## Snapshot changes
+
+When both snapshots are complete, `snapshot --since SNAPSHOT_ID` also returns `data.changes` for interactive controls. The baseline must be from the same session, target and tree options.
+
+| Field | Meaning |
+| --- | --- |
+| `added` | `{ ref, role, name }` of controls in this snapshot only. |
+| `removed` | `{ role, name }` of controls in the earlier snapshot only. |
+| `changed` | `{ ref, role, name, before, after }`, where `before` and `after` are `{ value, states }`. |
+| `unchanged` | How many controls are the same. |
 
 ## Version 2.7 migration
 

@@ -219,6 +219,52 @@ impl ElementProperties {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    pub(crate) fn element_evidence(
+        &self,
+        vocabulary: ResolvedVocabulary,
+        node: &crate::tree::element::UIAElement,
+    ) -> LocatorEvidence {
+        Self::with_instance(self.locator_evidence(vocabulary), node)
+    }
+
+    /// Adds the element's runtime id to a tab's or an actionable control's
+    /// identifiers, so a ref tells apart two controls that read the same.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn with_instance(
+        mut evidence: LocatorEvidence,
+        node: &crate::tree::element::UIAElement,
+    ) -> LocatorEvidence {
+        let prefix = if evidence.role.known().is_some_and(|r| r == "tab") {
+            Some("tab-instance")
+        } else if evidence
+            .ref_evidence
+            .available_actions
+            .known()
+            .is_some_and(|actions| {
+                actions.iter().any(|a| {
+                    matches!(
+                        a.as_str(),
+                        "Click" | "Select" | "Toggle" | "SetValue" | "Expand" | "Scroll"
+                    )
+                })
+            })
+        {
+            Some("choice-instance")
+        } else {
+            None
+        };
+        if let Some(prefix) = prefix
+            && let Ok(id) = node.0.get_runtime_id()
+            && !id.is_empty()
+        {
+            evidence.identifiers = evidence
+                .identifiers
+                .with_retained_object(format!("{prefix}:{id:?}"));
+        }
+        evidence
+    }
+
     /// Projects the read set onto the evidence slot shape core consumes, so
     /// the consumer needs no translation layer.
     ///

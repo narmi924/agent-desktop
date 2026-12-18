@@ -88,6 +88,10 @@ impl RefMap {
         self.inner.get(ref_id)
     }
 
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (&str, &RefEntry)> {
+        self.inner.iter().map(|(id, entry)| (id.as_str(), entry))
+    }
+
     pub fn len(&self) -> usize {
         self.inner.len()
     }

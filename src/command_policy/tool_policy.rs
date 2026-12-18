@@ -18,7 +18,7 @@ pub(crate) fn command_access(path: &[String]) -> CommandAccess {
         [
             "snapshot" | "find" | "get" | "is" | "wait" | "status" | "version" | "screenshot"
             | "permissions" | "clipboard-get" | "list-windows" | "list-displays" | "list-apps"
-            | "list-surfaces" | "list-notifications",
+            | "list-surfaces" | "list-notifications" | "ocr",
         ]
         | ["skills", ..]
         | ["session", "list"]

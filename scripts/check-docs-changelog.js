@@ -19,7 +19,7 @@ function versionAt(root, ref) {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
   });
-  return releaseVersion(toml);
+  return releaseVersion(toml).replace(/\+.*$/, '');
 }
 
 function newestRelease(markdown) {
@@ -30,7 +30,7 @@ function newestRelease(markdown) {
 }
 
 function check(root = process.cwd(), base = 'HEAD') {
-  const headVersion = releaseVersion(readFileSync(resolve(root, 'Cargo.toml'), 'utf8'));
+  const headVersion = releaseVersion(readFileSync(resolve(root, 'Cargo.toml'), 'utf8')).replace(/\+.*$/, '');
   let baseVersion;
   try {
     baseVersion = versionAt(root, base);

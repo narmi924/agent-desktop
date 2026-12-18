@@ -107,6 +107,7 @@ mod imp {
             if events.is_empty() {
                 return;
             }
+            crate::system::agent_pointer::before_input();
             let raw: Vec<INPUT> = events.iter().copied().map(to_raw).collect();
             unsafe {
                 SendInput(
@@ -127,7 +128,7 @@ mod imp {
                         mouseData: event.mouse_data as u32,
                         dwFlags: event.flags,
                         time: 0,
-                        dwExtraInfo: 0,
+                        dwExtraInfo: crate::input::AGENT_INPUT_MARK,
                     },
                 },
             }

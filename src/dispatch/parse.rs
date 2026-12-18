@@ -16,8 +16,9 @@ pub(crate) fn parse_get_property(s: &str) -> Result<get::GetProperty, AppError> 
         "role" => Ok(get::GetProperty::Role),
         "states" => Ok(get::GetProperty::States),
         "url" => Ok(get::GetProperty::Url),
+        "selection" => Ok(get::GetProperty::Selection),
         _ => Err(AppError::invalid_input(
-            "Unknown property. Valid: text, value, title, bounds, role, states, url",
+            "Unknown property. Valid: text, value, title, bounds, role, states, url, selection",
         )),
     }
 }

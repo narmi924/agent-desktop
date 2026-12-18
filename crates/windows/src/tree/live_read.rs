@@ -202,7 +202,7 @@ mod imp {
             read_label(element)
         };
         let vocabulary = walk_vocabulary(&properties, &label);
-        let evidence = properties.locator_evidence(vocabulary);
+        let evidence = properties.element_evidence(vocabulary, element);
         let value_oversize = super::gate_live_evidence(&properties, &evidence)?;
         corroborate(element)?;
         Ok(LiveRead {

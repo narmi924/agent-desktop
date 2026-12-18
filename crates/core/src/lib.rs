@@ -68,6 +68,7 @@ pub use cursor_overlay::{
     MAX_CURSOR_LABEL_BYTES, MAX_CURSOR_LABEL_WORDS, RENDERER_IMAGE_STEM, RendererEvent,
     RendererState, clamp_cursor_label, is_renderer_image_stem, place_label,
 };
+pub use input::caret_place::CaretPlace;
 pub use input::clipboard_content::ClipboardContent;
 pub use input::clipboard_format::ClipboardFormat;
 pub use input::dedup_stable::dedup_stable;
@@ -75,6 +76,15 @@ pub use input::direction::Direction;
 pub use input::drag_params::{
     DragParams, MAX_DRAG_DROP_DELAY_MS, MAX_DRAG_DURATION_MS, MAX_DRAG_STEPS,
 };
+pub use input::file_drop::FileDrop;
+pub use input::human_input::HumanInput;
+pub use input::human_pace::HumanPace;
+pub use input::human_path::{
+    DEFAULT_TARGET_WIDTH, PathSample, PressTiming, plan_landing, plan_pointer_path, plan_press,
+};
+pub use input::human_rng::HumanRng;
+pub use input::human_typing::{TypingStep, plan_typing};
+pub use input::human_wheel::{WheelNotch, plan_wheel};
 pub use input::key_combo::KeyCombo;
 pub use input::modifier::Modifier;
 pub use input::mouse_button::MouseButton;
@@ -157,10 +167,19 @@ pub use system::front_view::FrontView;
 pub use system::front_window::FrontWindow;
 pub use system::image_buffer::{ImageBuffer, MAX_PNG_INPUT_BYTES, parse_png_dimensions};
 pub use system::image_format::ImageFormat;
+pub use system::installed_app::InstalledApp;
+pub use system::installed_app_kind::InstalledAppKind;
 pub use system::launch_arrival::LaunchArrival;
 pub use system::launch_facts::LaunchFacts;
 pub use system::launch_guidance::LaunchGuidance;
 pub use system::launch_refusal::already_running as launch_already_running;
+pub use system::ocr_line::OcrLine;
+pub use system::ocr_match::OcrMatch;
+pub use system::ocr_pass::OcrPass;
+pub use system::ocr_reading::OcrReading;
+pub use system::ocr_spot::OcrSpot;
+pub use system::ocr_tone::OcrTone;
+pub use system::ocr_word::OcrWord;
 pub use system::operation_report::OperationReport;
 pub use system::operation_target::OperationTarget;
 pub use system::permission_report::{PermissionReport, PermissionScope, SessionAvailability};
@@ -173,7 +192,7 @@ pub use system::surface_info::SurfaceInfo;
 pub use system::window_filter::WindowFilter;
 pub use system::window_frame_memory::WindowFrameMemory;
 pub use system::window_frame_record::WindowFrameRecord;
-pub use system::window_info::WindowInfo;
+pub use system::window_info::{WindowInfo, WindowListing};
 pub use system::window_op::WindowOp;
 pub use system::window_readback::WindowReadback;
 pub use system::window_state::WindowState;

@@ -29,6 +29,7 @@ pub(crate) fn policy_for(cmd: &Commands) -> PermissionNeed {
         Commands::Status | Commands::Permissions(_) => None,
         Commands::ListWindows(_) | Commands::ListDisplays | Commands::ListApps(_) => None,
         Commands::ClipboardGet(_) | Commands::ClipboardSet(_) | Commands::ClipboardClear => None,
+        Commands::RestoreCursor => None,
         Commands::Batch(_) => None,
 
         Commands::Snapshot(_)
@@ -45,10 +46,13 @@ pub(crate) fn policy_for(cmd: &Commands) -> PermissionNeed {
             AccessibilityAndScreenRecording
         }
         Commands::Screenshot(_) => ScreenRecording,
+        Commands::Ocr(a) if a.image.is_some() => None,
+        Commands::Ocr(_) => ScreenRecording,
 
         Commands::Get(_) | Commands::Is(_) => Accessibility,
 
         Commands::Click(_)
+        | Commands::PageOption(_)
         | Commands::DoubleClick(_)
         | Commands::TripleClick(_)
         | Commands::RightClick(_)
@@ -68,6 +72,7 @@ pub(crate) fn policy_for(cmd: &Commands) -> PermissionNeed {
         Commands::Press(_) | Commands::KeyDown(_) | Commands::KeyUp(_) => Accessibility,
         Commands::Hover(_)
         | Commands::Drag(_)
+        | Commands::DropFiles(_)
         | Commands::MouseMove(_)
         | Commands::MouseClick(_)
         | Commands::MouseDown(_)
@@ -206,10 +211,33 @@ pub(crate) fn preflight_context(
     Ok(())
 }
 
+/// Real keyboard and mouse input sent while the screen is locked would land on the sign-in screen, so a headed
+/// command that changes something is refused before anything is sent. A platform that cannot tell goes ahead.
+pub(crate) fn refuse_input_while_locked(
+    cmd: &Commands,
+    headed: bool,
+    adapter: &dyn agent_desktop_core::PlatformAdapter,
+) -> Result<(), AppError> {
+    if !headed || !cmd.is_mutating() || !matches!(adapter.input_locked(), Ok(true)) {
+        return Ok(());
+    }
+    Err(AppError::Adapter(
+        AdapterError::new(
+            ErrorCode::PolicyDenied,
+            "The screen is locked: keyboard and mouse input would go to the sign-in screen",
+        )
+        .with_suggestion("Wait until the user unlocks the screen, then run the step again.")
+        .with_disposition(DeliverySemantics::not_delivered()),
+    ))
+}
+
 pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
     match cmd {
         Commands::MouseClick(args) => {
             args.resolved_point()?;
+            if args.post {
+                crate::cli_args::point::validate_posted_click(args)?;
+            }
         }
         Commands::Snapshot(args) => {
             if let Some(root) = &args.root {
@@ -227,8 +255,18 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
         Commands::Is(args) => {
             validate_ref_id(&args.ref_id)?;
         }
-        Commands::Click(args)
-        | Commands::DoubleClick(args)
+        Commands::PageOption(args) => {
+            validate_ref_id(&args.target)?;
+            validate_ref_id(&args.document)?;
+            validate_ref_id(&args.selected_tab)?;
+        }
+        Commands::Click(args) => {
+            validate_ref_id(&args.target.ref_id)?;
+            if let Some(tab) = &args.selected_tab {
+                validate_ref_id(tab)?;
+            }
+        }
+        Commands::DoubleClick(args)
         | Commands::TripleClick(args)
         | Commands::RightClick(args)
         | Commands::Clear(args)
@@ -241,7 +279,17 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
         | Commands::ScrollTo(args) => {
             validate_ref_id(&args.ref_id)?;
         }
-        Commands::Type(args) => validate_ref_id(&args.ref_id)?,
+        Commands::Type(args) => {
+            if args.window_id.is_none() {
+                validate_ref_id(args.ref_id.as_deref().unwrap_or_default())?;
+            }
+            if let Some(tab) = &args.selected_tab {
+                validate_ref_id(tab)?;
+            }
+            if args.post {
+                crate::cli_args::type_entry::validate_posted_text(args)?;
+            }
+        }
         Commands::SetValue(args) => validate_ref_id(&args.ref_id)?,
         Commands::Select(args) => validate_ref_id(&args.ref_id)?,
         Commands::Scroll(args) => {
@@ -260,7 +308,17 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
                 validate_ref_id(ref_id)?;
             }
         }
-        Commands::Wait(args) => args.to_core()?.validate_mode()?,
+        Commands::DropFiles(args) => {
+            if let Some(ref_id) = &args.ref_id {
+                validate_ref_id(ref_id)?;
+            }
+        }
+        Commands::Wait(args) => {
+            if let Some(ref_id) = &args.mode.element {
+                validate_ref_id(ref_id)?;
+            }
+            args.to_core()?.validate_mode()?;
+        }
         Commands::Batch(args) => crate::batch::validate_entries(&args.commands_json)?,
         Commands::DismissNotification(args)
             if args.expected_app.as_deref().is_none_or(str::is_empty)
@@ -279,6 +337,7 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
             ));
         }
         Commands::Find(_)
+        | Commands::Ocr(_)
         | Commands::Screenshot(_)
         | Commands::Press(_)
         | Commands::KeyDown(_)
@@ -307,6 +366,7 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
         | Commands::ClipboardGet(_)
         | Commands::ClipboardSet(_)
         | Commands::ClipboardClear
+        | Commands::RestoreCursor
         | Commands::Status
         | Commands::Permissions(_)
         | Commands::Version
